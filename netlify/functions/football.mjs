@@ -7,7 +7,7 @@
 // e o front mostra os dados de demonstração rotulados.
 
 const COMPETITIONS = (process.env.FOOTBALL_COMPETITIONS ||
-  "BSA,PL,PD,BL1,SA,FL1,DED,PPL,ELC,CL").split(",").map((s) => s.trim()).filter(Boolean);
+  "BSA,CLI,PL,PD,BL1,SA,FL1,DED,PPL,ELC,CL").split(",").map((s) => s.trim()).filter(Boolean);
 
 const cache = new Map(); // chave -> {at, body}
 const TTL_MS = 15 * 60 * 1000;
@@ -81,12 +81,22 @@ function summary(m) {
 }
 
 async function matchesPayload() {
-  const from = new Date(Date.now() - 45 * 864e5);
-  const to = new Date(Date.now() + 14 * 864e5);
-  const data = await fdFetch(
-    `/matches?competitions=${COMPETITIONS.join(",")}&dateFrom=${isoDay(from)}&dateTo=${isoDay(to)}`);
+  // A API limita cada consulta a um período de no máximo 10 dias, então a
+  // janela de histórico (-45/+14 dias) vai em blocos sequenciais. Com o cache
+  // de 15 min, são ~6 requisições por atualização, dentro do limite gratuito.
+  const raw = [];
+  const seen = new Set();
+  for (let start = -45; start <= 14; start += 10) {
+    const from = new Date(Date.now() + start * 864e5);
+    const to = new Date(Date.now() + Math.min(start + 9, 14) * 864e5);
+    const data = await fdFetch(
+      `/matches?competitions=${COMPETITIONS.join(",")}&dateFrom=${isoDay(from)}&dateTo=${isoDay(to)}`);
+    for (const m of data.matches || []) {
+      if (!seen.has(m.id)) { seen.add(m.id); raw.push(m); }
+    }
+  }
   const leagues = new Map();
-  const matches = (data.matches || []).map((m) => {
+  const matches = raw.map((m) => {
     leagues.set(m.competition.code, m.competition.name);
     return {
       id: String(m.id), league: m.competition.name, leagueId: m.competition.code,
