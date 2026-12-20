@@ -630,9 +630,13 @@ function renderLogin(c) {
     } catch { msgBox(c, "Serviço de conta indisponível no momento. Tente de novo em instantes.", true); }
     finally { submit.disabled = false; }
   });
-  google.addEventListener("click", async () => {
-    const sb = await getSupabase();
-    await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin } });
+  google.addEventListener("click", () => {
+    // Redirect direto ao endpoint OAuth do Supabase: não depende do SDK
+    // carregar da CDN (se ele falhar, o botão continua funcionando).
+    google.disabled = true;
+    const url = cfg.supabaseUrl + "/auth/v1/authorize?provider=google&redirect_to=" +
+      encodeURIComponent(location.origin);
+    location.assign(url);
   });
   signup.addEventListener("click", () => { c.replaceChildren(); renderSignup(c); });
   recover.addEventListener("click", async () => {
