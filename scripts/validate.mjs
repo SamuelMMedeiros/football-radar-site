@@ -1,0 +1,75 @@
+// Validação local do Football Radar: sintaxe, arquivos, links e escopo.
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const src = join(root, "src");
+let failures = 0;
+const ok = (cond, label) => { console.log(`${cond ? "OK  " : "FAIL"} ${label}`); if (!cond) failures++; };
+const read = (p) => readFileSync(join(root, p), "utf8");
+
+// 1. Sintaxe JS
+for (const f of ["src/js/app.js", "src/js/config.js", "src/js/theme-init.js", "src/sw.js", "netlify/functions/football.mjs"]) {
+  try { execFileSync("node", ["--check", join(root, f)]); ok(true, `sintaxe ${f}`); }
+  catch { ok(false, `sintaxe ${f}`); }
+}
+
+// 2. JSON válido
+for (const f of ["src/data/demo.json", "src/manifest.webmanifest", "package.json"]) {
+  try { JSON.parse(read(f)); ok(true, `json ${f}`); } catch { ok(false, `json ${f}`); }
+}
+
+// 3. Demo rotulada como demonstração
+const demo = JSON.parse(read("src/data/demo.json"));
+ok(demo.source === "demo" && /demonstra/i.test(demo.sourceLabel), "demo rotulada como demonstração");
+ok(demo.matches.length > 0 && demo.leagues.length > 0, "demo tem jogos e ligas");
+
+// 4. Links internos do HTML existem em src/
+const html = read("src/index.html") + read("src/privacidade.html") + read("src/termos.html");
+const refs = [...html.matchAll(/(?:href|src)="(\/[^"#]*)"/g)].map((m) => m[1]).filter((r) => r !== "/");
+for (const ref of [...new Set(refs)]) ok(existsSync(join(src, ref)), `link interno ${ref}`);
+
+// 5. Ícones do manifest existem
+const manifest = JSON.parse(read("src/manifest.webmanifest"));
+for (const icon of manifest.icons) ok(existsSync(join(src, icon.src)), `ícone ${icon.src}`);
+
+// 6. Escopo: nada de linguagem de aposta no site/função
+const banned = /\bodds?\b|cota[çc][ãa]o|\bapostas?\b|progn[oó]stico|\bbanca\b|\bfavorit[oa]\b|probabilidade|mercado de|\bpalpite\b|\btip\b|ev\+|previs[ãa]o de (resultado|vencedor|placar)/i;
+function walk(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+}
+for (const file of [...walk(src), join(root, "netlify/functions/football.mjs")]) {
+  if (/\.(png|svg)$/.test(file)) continue;
+  const text = readFileSync(file, "utf8");
+  // termos.html cita a ausência de previsão — permitido; o resto não pode citar.
+  if (file.endsWith("termos.html")) continue;
+  const offending = text.split("\n").filter((line) => banned.test(line) && !/\bn[ãa]o\b|\bnunca\b|sem /i.test(line));
+  ok(offending.length === 0, `escopo limpo: ${file.replace(root + "/", "")}`);
+}
+
+// 7. Segredos: config pública vazia, .env.example sem valores, sem service_role
+ok(/supabaseUrl:\s*""/.test(read("src/js/config.js")), "config.js sem URL real (preencher na publicação)");
+ok(!/^FOOTBALL_DATA_API_KEY=.+/m.test(read(".env.example")), ".env.example sem chave real");
+const allText = [...walk(src), join(root, "netlify/functions/football.mjs")]
+  .filter((f) => !/\.(png|svg)$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");
+ok(!/service_role\s*[:=]\s*["'][^"']+/.test(allText), "nenhuma chave secreta no código");
+
+// 8. Schema com RLS e netlify.toml com CSP/publish/functions
+const schema = read("supabase/schema.sql");
+for (const t of ["profiles", "favorites", "history"])
+  ok(schema.includes(`alter table public.${t} enable row level security`), `RLS em ${t}`);
+const toml = read("netlify.toml");
+ok(toml.includes('publish = "src"') && toml.includes("netlify/functions"), "netlify.toml publish+functions");
+ok(toml.includes("Content-Security-Policy"), "netlify.toml com CSP");
+
+// 9. Atribuição da fonte presente no código da função
+ok(read("netlify/functions/football.mjs").includes("Football data provided by the Football-Data.org API"),
+  "atribuição football-data.org presente");
+
+console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
+process.exit(failures ? 1 : 0);
