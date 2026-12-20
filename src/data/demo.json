@@ -1,0 +1,961 @@
+{
+  "source": "demo",
+  "sourceLabel": "Dados de demonstração — times e jogos fictícios, apenas para mostrar o funcionamento",
+  "generatedAt": "2026-12-20T20:00:00-03:00",
+  "leagues": [
+    {
+      "id": "demo-a",
+      "name": "Liga Demonstração A"
+    },
+    {
+      "id": "demo-b",
+      "name": "Liga Demonstração B"
+    }
+  ],
+  "matches": [
+    {
+      "id": "demo-1",
+      "league": "Liga Demonstração A",
+      "leagueId": "demo-a",
+      "date": "2026-12-21T16:00:00-03:00",
+      "status": "scheduled",
+      "home": {
+        "id": "azul",
+        "name": "Azul FC",
+        "short": "AZU"
+      },
+      "away": {
+        "id": "verde",
+        "name": "Verde EC",
+        "short": "VER"
+      },
+      "score": null,
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 6,
+        "draws": 2,
+        "losses": 2,
+        "gfPer": 1.9,
+        "gaPer": 0.9,
+        "form": [
+          "V",
+          "V",
+          "E",
+          "V",
+          "D"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 4,
+        "draws": 3,
+        "losses": 3,
+        "gfPer": 1.3,
+        "gaPer": 1.2,
+        "form": [
+          "E",
+          "V",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Verde EC",
+          "away": "Azul FC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Azul FC",
+          "away": "Verde EC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Azul FC marcou em média 1,9 gol(s) por jogo e sofreu 0,9; Verde EC marcou 1,3 e sofreu 1,2 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-2",
+      "league": "Liga Demonstração A",
+      "leagueId": "demo-a",
+      "date": "2026-12-21T18:30:00-03:00",
+      "status": "scheduled",
+      "home": {
+        "id": "rio",
+        "name": "Rio Claro AC",
+        "short": "RIO"
+      },
+      "away": {
+        "id": "serra",
+        "name": "Serra Alta FC",
+        "short": "SER"
+      },
+      "score": null,
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 5,
+        "draws": 1,
+        "losses": 4,
+        "gfPer": 1.6,
+        "gaPer": 1.5,
+        "form": [
+          "D",
+          "V",
+          "V",
+          "D",
+          "V"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 3,
+        "draws": 4,
+        "losses": 3,
+        "gfPer": 1.0,
+        "gaPer": 1.1,
+        "form": [
+          "E",
+          "E",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Serra Alta FC",
+          "away": "Rio Claro AC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Rio Claro AC",
+          "away": "Serra Alta FC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Rio Claro AC marcou em média 1,6 gol(s) por jogo e sofreu 1,5; Serra Alta FC marcou 1,0 e sofreu 1,1 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-3",
+      "league": "Liga Demonstração A",
+      "leagueId": "demo-a",
+      "date": "2026-12-20T19:00:00-03:00",
+      "status": "finished",
+      "home": {
+        "id": "porto",
+        "name": "Porto Novo EC",
+        "short": "POR"
+      },
+      "away": {
+        "id": "campo",
+        "name": "Campo Belo AC",
+        "short": "CAM"
+      },
+      "score": {
+        "home": 3,
+        "away": 1
+      },
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 7,
+        "draws": 2,
+        "losses": 1,
+        "gfPer": 2.1,
+        "gaPer": 0.8,
+        "form": [
+          "V",
+          "E",
+          "V",
+          "V",
+          "V"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 2,
+        "draws": 3,
+        "losses": 5,
+        "gfPer": 0.9,
+        "gaPer": 1.7,
+        "form": [
+          "D",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Campo Belo AC",
+          "away": "Porto Novo EC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Porto Novo EC",
+          "away": "Campo Belo AC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Porto Novo EC marcou em média 2,1 gol(s) por jogo e sofreu 0,8; Campo Belo AC marcou 0,9 e sofreu 1,7 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-4",
+      "league": "Liga Demonstração A",
+      "leagueId": "demo-a",
+      "date": "2026-12-20T21:00:00-03:00",
+      "status": "finished",
+      "home": {
+        "id": "litoral",
+        "name": "Litoral FC",
+        "short": "LIT"
+      },
+      "away": {
+        "id": "planalto",
+        "name": "Planalto EC",
+        "short": "PLA"
+      },
+      "score": {
+        "home": 1,
+        "away": 1
+      },
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 4,
+        "draws": 2,
+        "losses": 4,
+        "gfPer": 1.4,
+        "gaPer": 1.4,
+        "form": [
+          "V",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 3,
+        "draws": 2,
+        "losses": 5,
+        "gfPer": 1.1,
+        "gaPer": 1.6,
+        "form": [
+          "D",
+          "E",
+          "V",
+          "D",
+          "D"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Planalto EC",
+          "away": "Litoral FC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Litoral FC",
+          "away": "Planalto EC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Litoral FC marcou em média 1,4 gol(s) por jogo e sofreu 1,4; Planalto EC marcou 1,1 e sofreu 1,6 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-5",
+      "league": "Liga Demonstração B",
+      "leagueId": "demo-b",
+      "date": "2026-12-22T20:00:00-03:00",
+      "status": "scheduled",
+      "home": {
+        "id": "verde",
+        "name": "Verde EC",
+        "short": "VER"
+      },
+      "away": {
+        "id": "porto",
+        "name": "Porto Novo EC",
+        "short": "POR"
+      },
+      "score": null,
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 4,
+        "draws": 3,
+        "losses": 3,
+        "gfPer": 1.3,
+        "gaPer": 1.2,
+        "form": [
+          "E",
+          "V",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 7,
+        "draws": 2,
+        "losses": 1,
+        "gfPer": 2.1,
+        "gaPer": 0.8,
+        "form": [
+          "V",
+          "E",
+          "V",
+          "V",
+          "V"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Porto Novo EC",
+          "away": "Verde EC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Verde EC",
+          "away": "Porto Novo EC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Verde EC marcou em média 1,3 gol(s) por jogo e sofreu 1,2; Porto Novo EC marcou 2,1 e sofreu 0,8 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-6",
+      "league": "Liga Demonstração B",
+      "leagueId": "demo-b",
+      "date": "2026-12-22T21:30:00-03:00",
+      "status": "scheduled",
+      "home": {
+        "id": "campo",
+        "name": "Campo Belo AC",
+        "short": "CAM"
+      },
+      "away": {
+        "id": "azul",
+        "name": "Azul FC",
+        "short": "AZU"
+      },
+      "score": null,
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 2,
+        "draws": 3,
+        "losses": 5,
+        "gfPer": 0.9,
+        "gaPer": 1.7,
+        "form": [
+          "D",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 6,
+        "draws": 2,
+        "losses": 2,
+        "gfPer": 1.9,
+        "gaPer": 0.9,
+        "form": [
+          "V",
+          "V",
+          "E",
+          "V",
+          "D"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Azul FC",
+          "away": "Campo Belo AC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Campo Belo AC",
+          "away": "Azul FC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Campo Belo AC marcou em média 0,9 gol(s) por jogo e sofreu 1,7; Azul FC marcou 1,9 e sofreu 0,9 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-7",
+      "league": "Liga Demonstração B",
+      "leagueId": "demo-b",
+      "date": "2026-12-19T20:00:00-03:00",
+      "status": "finished",
+      "home": {
+        "id": "serra",
+        "name": "Serra Alta FC",
+        "short": "SER"
+      },
+      "away": {
+        "id": "litoral",
+        "name": "Litoral FC",
+        "short": "LIT"
+      },
+      "score": {
+        "home": 0,
+        "away": 2
+      },
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 3,
+        "draws": 4,
+        "losses": 3,
+        "gfPer": 1.0,
+        "gaPer": 1.1,
+        "form": [
+          "E",
+          "E",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 4,
+        "draws": 2,
+        "losses": 4,
+        "gfPer": 1.4,
+        "gaPer": 1.4,
+        "form": [
+          "V",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Litoral FC",
+          "away": "Serra Alta FC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Serra Alta FC",
+          "away": "Litoral FC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Serra Alta FC marcou em média 1,0 gol(s) por jogo e sofreu 1,1; Litoral FC marcou 1,4 e sofreu 1,4 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    },
+    {
+      "id": "demo-8",
+      "league": "Liga Demonstração B",
+      "leagueId": "demo-b",
+      "date": "2026-12-23T19:30:00-03:00",
+      "status": "scheduled",
+      "home": {
+        "id": "planalto",
+        "name": "Planalto EC",
+        "short": "PLA"
+      },
+      "away": {
+        "id": "rio",
+        "name": "Rio Claro AC",
+        "short": "RIO"
+      },
+      "score": null,
+      "venue": "Estádio Demonstração",
+      "homeStats": {
+        "played": 10,
+        "wins": 3,
+        "draws": 2,
+        "losses": 5,
+        "gfPer": 1.1,
+        "gaPer": 1.6,
+        "form": [
+          "D",
+          "E",
+          "V",
+          "D",
+          "D"
+        ]
+      },
+      "awayStats": {
+        "played": 10,
+        "wins": 5,
+        "draws": 1,
+        "losses": 4,
+        "gfPer": 1.6,
+        "gaPer": 1.5,
+        "form": [
+          "D",
+          "V",
+          "V",
+          "D",
+          "V"
+        ]
+      },
+      "h2h": [
+        {
+          "date": "2026-08-16",
+          "home": "Rio Claro AC",
+          "away": "Planalto EC",
+          "score": {
+            "home": 1,
+            "away": 1
+          }
+        },
+        {
+          "date": "2026-03-08",
+          "home": "Planalto EC",
+          "away": "Rio Claro AC",
+          "score": {
+            "home": 2,
+            "away": 0
+          }
+        }
+      ],
+      "summary": "Nos últimos 10 jogos registrados, Planalto EC marcou em média 1,1 gol(s) por jogo e sofreu 1,6; Rio Claro AC marcou 1,6 e sofreu 1,5 por jogo no mesmo recorte. Resumo apenas descritivo do histórico."
+    }
+  ],
+  "standings": {
+    "demo-a": [
+      {
+        "position": 1,
+        "team": {
+          "id": "porto",
+          "name": "Porto Novo EC",
+          "short": "POR"
+        },
+        "played": 10,
+        "wins": 7,
+        "draws": 2,
+        "losses": 1,
+        "goalsFor": 21,
+        "goalsAgainst": 8,
+        "goalDifference": 13,
+        "points": 23,
+        "form": [
+          "V",
+          "E",
+          "V",
+          "V",
+          "V"
+        ]
+      },
+      {
+        "position": 2,
+        "team": {
+          "id": "azul",
+          "name": "Azul FC",
+          "short": "AZU"
+        },
+        "played": 10,
+        "wins": 6,
+        "draws": 2,
+        "losses": 2,
+        "goalsFor": 19,
+        "goalsAgainst": 9,
+        "goalDifference": 10,
+        "points": 20,
+        "form": [
+          "V",
+          "V",
+          "E",
+          "V",
+          "D"
+        ]
+      },
+      {
+        "position": 3,
+        "team": {
+          "id": "rio",
+          "name": "Rio Claro AC",
+          "short": "RIO"
+        },
+        "played": 10,
+        "wins": 5,
+        "draws": 1,
+        "losses": 4,
+        "goalsFor": 16,
+        "goalsAgainst": 15,
+        "goalDifference": 1,
+        "points": 16,
+        "form": [
+          "D",
+          "V",
+          "V",
+          "D",
+          "V"
+        ]
+      },
+      {
+        "position": 4,
+        "team": {
+          "id": "verde",
+          "name": "Verde EC",
+          "short": "VER"
+        },
+        "played": 10,
+        "wins": 4,
+        "draws": 3,
+        "losses": 3,
+        "goalsFor": 13,
+        "goalsAgainst": 12,
+        "goalDifference": 1,
+        "points": 15,
+        "form": [
+          "E",
+          "V",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      {
+        "position": 5,
+        "team": {
+          "id": "litoral",
+          "name": "Litoral FC",
+          "short": "LIT"
+        },
+        "played": 10,
+        "wins": 4,
+        "draws": 2,
+        "losses": 4,
+        "goalsFor": 14,
+        "goalsAgainst": 14,
+        "goalDifference": 0,
+        "points": 14,
+        "form": [
+          "V",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      },
+      {
+        "position": 6,
+        "team": {
+          "id": "serra",
+          "name": "Serra Alta FC",
+          "short": "SER"
+        },
+        "played": 10,
+        "wins": 3,
+        "draws": 4,
+        "losses": 3,
+        "goalsFor": 10,
+        "goalsAgainst": 11,
+        "goalDifference": -1,
+        "points": 13,
+        "form": [
+          "E",
+          "E",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      {
+        "position": 7,
+        "team": {
+          "id": "planalto",
+          "name": "Planalto EC",
+          "short": "PLA"
+        },
+        "played": 10,
+        "wins": 3,
+        "draws": 2,
+        "losses": 5,
+        "goalsFor": 11,
+        "goalsAgainst": 16,
+        "goalDifference": -5,
+        "points": 11,
+        "form": [
+          "D",
+          "E",
+          "V",
+          "D",
+          "D"
+        ]
+      },
+      {
+        "position": 8,
+        "team": {
+          "id": "campo",
+          "name": "Campo Belo AC",
+          "short": "CAM"
+        },
+        "played": 10,
+        "wins": 2,
+        "draws": 3,
+        "losses": 5,
+        "goalsFor": 9,
+        "goalsAgainst": 17,
+        "goalDifference": -8,
+        "points": 9,
+        "form": [
+          "D",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      }
+    ],
+    "demo-b": [
+      {
+        "position": 1,
+        "team": {
+          "id": "porto",
+          "name": "Porto Novo EC",
+          "short": "POR"
+        },
+        "played": 10,
+        "wins": 7,
+        "draws": 2,
+        "losses": 1,
+        "goalsFor": 21,
+        "goalsAgainst": 8,
+        "goalDifference": 13,
+        "points": 23,
+        "form": [
+          "V",
+          "E",
+          "V",
+          "V",
+          "V"
+        ]
+      },
+      {
+        "position": 2,
+        "team": {
+          "id": "azul",
+          "name": "Azul FC",
+          "short": "AZU"
+        },
+        "played": 10,
+        "wins": 6,
+        "draws": 2,
+        "losses": 2,
+        "goalsFor": 19,
+        "goalsAgainst": 9,
+        "goalDifference": 10,
+        "points": 20,
+        "form": [
+          "V",
+          "V",
+          "E",
+          "V",
+          "D"
+        ]
+      },
+      {
+        "position": 3,
+        "team": {
+          "id": "rio",
+          "name": "Rio Claro AC",
+          "short": "RIO"
+        },
+        "played": 10,
+        "wins": 5,
+        "draws": 1,
+        "losses": 4,
+        "goalsFor": 16,
+        "goalsAgainst": 15,
+        "goalDifference": 1,
+        "points": 16,
+        "form": [
+          "D",
+          "V",
+          "V",
+          "D",
+          "V"
+        ]
+      },
+      {
+        "position": 4,
+        "team": {
+          "id": "verde",
+          "name": "Verde EC",
+          "short": "VER"
+        },
+        "played": 10,
+        "wins": 4,
+        "draws": 3,
+        "losses": 3,
+        "goalsFor": 13,
+        "goalsAgainst": 12,
+        "goalDifference": 1,
+        "points": 15,
+        "form": [
+          "E",
+          "V",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      {
+        "position": 5,
+        "team": {
+          "id": "litoral",
+          "name": "Litoral FC",
+          "short": "LIT"
+        },
+        "played": 10,
+        "wins": 4,
+        "draws": 2,
+        "losses": 4,
+        "goalsFor": 14,
+        "goalsAgainst": 14,
+        "goalDifference": 0,
+        "points": 14,
+        "form": [
+          "V",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      },
+      {
+        "position": 6,
+        "team": {
+          "id": "serra",
+          "name": "Serra Alta FC",
+          "short": "SER"
+        },
+        "played": 10,
+        "wins": 3,
+        "draws": 4,
+        "losses": 3,
+        "goalsFor": 10,
+        "goalsAgainst": 11,
+        "goalDifference": -1,
+        "points": 13,
+        "form": [
+          "E",
+          "E",
+          "D",
+          "V",
+          "E"
+        ]
+      },
+      {
+        "position": 7,
+        "team": {
+          "id": "planalto",
+          "name": "Planalto EC",
+          "short": "PLA"
+        },
+        "played": 10,
+        "wins": 3,
+        "draws": 2,
+        "losses": 5,
+        "goalsFor": 11,
+        "goalsAgainst": 16,
+        "goalDifference": -5,
+        "points": 11,
+        "form": [
+          "D",
+          "E",
+          "V",
+          "D",
+          "D"
+        ]
+      },
+      {
+        "position": 8,
+        "team": {
+          "id": "campo",
+          "name": "Campo Belo AC",
+          "short": "CAM"
+        },
+        "played": 10,
+        "wins": 2,
+        "draws": 3,
+        "losses": 5,
+        "goalsFor": 9,
+        "goalsAgainst": 17,
+        "goalDifference": -8,
+        "points": 9,
+        "form": [
+          "D",
+          "D",
+          "E",
+          "D",
+          "V"
+        ]
+      }
+    ]
+  },
+  "extraStats": null
+}
