@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.netlify/
+.DS_Store
+*.key
+*.pem
+*service_role*
+secrets/
+*.keystore
+*.jks
+*.apk
