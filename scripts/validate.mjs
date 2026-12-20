@@ -52,8 +52,8 @@ for (const file of [...walk(src), join(root, "netlify/functions/football.mjs")])
   ok(offending.length === 0, `escopo limpo: ${file.replace(root + "/", "")}`);
 }
 
-// 7. Segredos: config pública vazia, .env.example sem valores, sem service_role
-ok(/supabaseUrl:\s*""/.test(read("src/js/config.js")), "config.js sem URL real (preencher na publicação)");
+// 7. Segredos: config só com URL + chave pública, .env.example sem valores, sem service_role
+ok(/supabaseUrl:\s*"https:\/\/[a-z0-9]+\.supabase\.co"/.test(read("src/js/config.js")) && /supabaseAnonKey:\s*"sb_publishable_/.test(read("src/js/config.js")), "config.js com URL e chave pública do Supabase");
 ok(!/^FOOTBALL_DATA_API_KEY=.+/m.test(read(".env.example")), ".env.example sem chave real");
 const allText = [...walk(src), join(root, "netlify/functions/football.mjs")]
   .filter((f) => !/\.(png|svg)$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");

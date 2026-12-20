@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Trocar "/" pelo domínio final na publicação. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>/</loc></url>
-  <url><loc>/privacidade.html</loc></url>
-  <url><loc>/termos.html</loc></url>
+  <url><loc>https://football-radar-site.netlify.app/</loc></url>
+  <url><loc>https://football-radar-site.netlify.app/privacidade.html</loc></url>
+  <url><loc>https://football-radar-site.netlify.app/termos.html</loc></url>
 </urlset>
