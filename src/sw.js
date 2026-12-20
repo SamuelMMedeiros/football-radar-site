@@ -1,7 +1,7 @@
 // Service worker: cache do app shell; dados da API sempre da rede.
-const CACHE = "football-radar-v1";
-const SHELL = ["/", "/css/styles.css", "/js/app.js", "/js/config.js",
-  "/js/theme-init.js", "/manifest.webmanifest", "/assets/icon.svg", "/data/demo.json"];
+const CACHE = "football-radar-v2";
+const SHELL = ["/", "/css/styles.css?v=20261220b", "/js/app.js?v=20261220b", "/js/config.js?v=20261220b",
+  "/js/theme-init.js?v=20261220b", "/manifest.webmanifest", "/assets/icon.svg", "/data/demo.json"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

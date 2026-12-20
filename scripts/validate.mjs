@@ -28,7 +28,7 @@ ok(demo.matches.length > 0 && demo.leagues.length > 0, "demo tem jogos e ligas")
 
 // 4. Links internos do HTML existem em src/
 const html = read("src/index.html") + read("src/privacidade.html") + read("src/termos.html");
-const refs = [...html.matchAll(/(?:href|src)="(\/[^"#]*)"/g)].map((m) => m[1]).filter((r) => r !== "/");
+const refs = [...html.matchAll(/(?:href|src)="(\/[^"#]*)"/g)].map((m) => m[1].split("?")[0]).filter((r) => r !== "/");
 for (const ref of [...new Set(refs)]) ok(existsSync(join(src, ref)), `link interno ${ref}`);
 
 // 5. Ícones do manifest existem
@@ -71,5 +71,21 @@ ok(toml.includes("Content-Security-Policy"), "netlify.toml com CSP");
 ok(read("netlify/functions/football.mjs").includes("Football data provided by the Football-Data.org API"),
   "atribuição football-data.org presente");
 
+// 10. Barra de datas, dia local, escudos e agrupamento por liga
+const indexHtml = read("src/index.html"), appJs = read("src/js/app.js"), css = read("src/css/styles.css");
+ok(indexHtml.includes('id="dateBar"') && indexHtml.includes('id="dateBarLabel"'), "barra de datas no HTML");
+ok(appJs.includes("function localDayKey") && appJs.includes("state.selectedDate = todayKey()"),
+  "dia local + carregamento em hoje");
+ok(appJs.includes("aria-pressed") && appJs.includes("buildDateBar"), "barra acessível (aria-pressed)");
+ok(appJs.includes("groupByLeague") && css.includes(".league-group"), "jogos agrupados por liga");
+ok(css.includes(".date-bar") && css.includes("scroll-snap-type") && css.includes(".crest-lg") && css.includes(".crest-sm"),
+  "CSS da barra e dos escudos (card/modal/tabela)");
+ok(!appJs.includes("m.date.slice(0, 10)"), "sem agrupamento por dia UTC");
+ok(css.includes(".date-bar{position:relative"), "barra posicionada (centraliza hoje exato)");
+ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" type="button" aria-pressed="true"'),
+  "estrela sincronizada no modal/tabela e chips com aria-pressed");
+
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);
+
+ok(indexHtml.includes("styles.css?v=") && indexHtml.includes("app.js?v="), "assets CSS/JS versionados (cache-busting)");

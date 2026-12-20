@@ -5,7 +5,7 @@ const authConfigured = Boolean(cfg.supabaseAnonKey && /^https:\/\/[^\s]+\.supaba
 
 const state = {
   source: "demo", sourceLabel: "", leagues: [], matches: [], standings: {},
-  view: "all", user: null, supabase: null,
+  view: "all", selectedDate: null, user: null, supabase: null,
   favorites: load("fr_favorites", []),       // [{type:'team'|'league', id, name}]
   history: load("fr_history", [])            // [{kind:'busca'|'jogo', label, at}]
 };
@@ -24,6 +24,31 @@ function el(tag, cls, text) {
 const fmtNum = (n) => (n == null || Number.isNaN(n)) ? "—" : Number(n).toFixed(2).replace(".", ",").replace(/0$/, "");
 const fmtDate = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const statusLabel = { scheduled: "Agendado", live: "Ao vivo", finished: "Encerrado", postponed: "Adiado/cancelado" };
+
+/* ---------- dia local ----------
+   m.date é ISO em UTC; o agrupamento por dia usa o fuso local do aparelho.
+   Ex.: 2026-12-21T01:30Z em America/Sao_Paulo é 20/12 local. */
+function localDayKey(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+const todayKey = () => localDayKey(new Date());
+function parseDayKey(key) { // meio-dia local: imune a virada de horário de verão
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+function addDaysKey(key, days) {
+  const d = parseDayKey(key); d.setDate(d.getDate() + days);
+  return localDayKey(d);
+}
+const WEEKDAY_SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const WEEKDAY_FULL = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+const MONTH_FULL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const dayMonth = (key) => { const d = parseDayKey(key); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`; };
+// A interface sempre carrega com os jogos do dia atual (local) selecionado.
+state.selectedDate = todayKey();
 
 /* ---------- tema ---------- */
 $("#themeBtn").addEventListener("click", () => {
@@ -60,11 +85,24 @@ async function loadStandings(leagueId) {
 
 /* ---------- favoritos e histórico ---------- */
 const isFav = (type, id) => state.favorites.some((f) => f.type === type && String(f.id) === String(id));
+/* Atualiza no lugar as estrelas que sobrevivem à re-renderização
+   (modal e tabela), para o estado visual/aria não ficar velho. */
+function updateFavButtons(type, id) {
+  const active = isFav(type, id);
+  document.querySelectorAll(".fav-btn").forEach((b) => {
+    if (b.dataset.favType !== type || b.dataset.favId !== String(id)) return;
+    b.classList.toggle("is-fav", active);
+    b.setAttribute("aria-pressed", String(active));
+    b.setAttribute("aria-label", (active ? "Remover dos favoritos: " : "Favoritar: ") + b.dataset.favName);
+  });
+}
 function toggleFav(type, id, name) {
   if (isFav(type, id)) state.favorites = state.favorites.filter((f) => !(f.type === type && String(f.id) === String(id)));
   else state.favorites.push({ type, id: String(id), name });
   save("fr_favorites", state.favorites);
-  renderAll(); syncFavorites();
+  // Sem renderAll: tabela/modal não são recriados (foco e estado se mantêm).
+  renderMatches(); renderFavorites(); updateFavButtons(type, id);
+  syncFavorites();
 }
 function pushHistory(kind, label) {
   state.history = [{ kind, label, at: new Date().toISOString() },
@@ -81,89 +119,258 @@ const starSvg = () => {
   p.setAttribute("fill", "currentColor");
   s.append(p); return s;
 };
-function favButton(type, id, name) {
+function favButton(type, id, name, delegated = false) {
   const b = el("button", "fav-btn" + (isFav(type, id) ? " is-fav" : ""));
   b.type = "button";
+  b.setAttribute("aria-pressed", String(isFav(type, id)));
   b.setAttribute("aria-label", (isFav(type, id) ? "Remover dos favoritos: " : "Favoritar: ") + name);
   b.append(starSvg());
-  b.addEventListener("click", (e) => { e.stopPropagation(); toggleFav(type, id, name); });
+  b.dataset.favType = type; b.dataset.favId = String(id); b.dataset.favName = name;
+  if (!delegated) { // no #matchGrid o clique é tratado por delegação
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const container = b.closest("#favList");
+      toggleFav(type, id, name);
+      // Item removido da lista de favoritos: devolve o foco ao teclado.
+      if (container && !document.contains(b) && e.detail === 0)
+        (container.querySelector(".fav-btn") || $("#favTitle")).focus({ preventScroll: true });
+    });
+  }
   return b;
 }
-function crest(team) {
-  const c = el("span", "crest");
+function teamInitials(team) {
+  const sigla = (team.short || team.tla || "").trim();
+  if (sigla) return sigla.slice(0, 3).toUpperCase();
+  const skip = new Set(["FC", "EC", "AC", "SC", "CA", "CR", "SE", "AA", "DE", "DO", "DA", "DOS", "DAS", "E"]);
+  const words = (team.name || "?").split(/\s+/).filter((w) => w && !skip.has(w.toUpperCase()));
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+// variant: "" (card, 44px), "crest-lg" (modal, 52px), "crest-sm" (tabela, 28px)
+function crest(team, variant = "") {
+  const c = el("span", "crest" + (variant ? " " + variant : ""));
+  c.setAttribute("aria-hidden", "true"); // nome do time está em texto ao lado
+  const fallback = () => c.replaceChildren(el("span", "crest-fallback", teamInitials(team)));
   if (team.crest && /^https:\/\//.test(team.crest)) {
-    const img = el("img"); img.src = team.crest; img.alt = ""; img.loading = "lazy";
-    img.addEventListener("error", () => { c.textContent = team.short || "?"; });
+    const img = el("img");
+    img.src = team.crest; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    const px = variant === "crest-lg" ? 52 : variant === "crest-sm" ? 28 : 44;
+    img.width = px; img.height = px;
+    img.addEventListener("error", fallback);
     c.append(img);
-  } else c.textContent = team.short || (team.name || "?").slice(0, 3).toUpperCase();
+  } else fallback();
   return c;
 }
-function formEl(form) {
+function formEl(form, teamName) {
   const wrap = el("span", "form");
-  (form || []).slice(-5).forEach((r) => wrap.append(el("span", "f-" + r, r)));
+  const labels = { V: "vitória", E: "empate", D: "derrota" };
+  const seq = (form || []).slice(-5);
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label",
+    `Forma recente${teamName ? " de " + teamName : ""}: ` + (seq.map((r) => labels[r] || r).join(", ") || "sem jogos registrados"));
+  seq.forEach((r) => { const b = el("span", "f-" + r, r); b.setAttribute("aria-hidden", "true"); wrap.append(b); });
   return wrap;
 }
 
-/* ---------- render: jogos ---------- */
-function filteredMatches() {
+/* ---------- render: jogos ----------
+   Busca/liga/status sempre combinam. A data selecionada filtra por dia
+   LOCAL, exceto na view de favoritos, que ignora a data para não esconder
+   time favoritado (a barra fica atenuada e a contagem avisa). */
+function matchFilters(m, { ignoreDate = false, ignoreFavorites = false } = {}) {
   const q = $("#searchInput").value.trim().toLowerCase();
   const league = $("#leagueFilter").value;
-  const date = $("#dateFilter").value;
   const status = $("#statusFilter").value;
-  const today = new Date().toDateString();
-  return state.matches.filter((m) => {
-    if (league && m.leagueId !== league) return false;
-    if (status && m.status !== status) return false;
-    if (date && m.date.slice(0, 10) !== date) return false;
-    if (state.view === "today" && new Date(m.date).toDateString() !== today) return false;
-    if (state.view === "favorites" &&
-        !isFav("team", m.home.id) && !isFav("team", m.away.id) && !isFav("league", m.leagueId)) return false;
-    if (q && !`${m.home.name} ${m.away.name} ${m.league}`.toLowerCase().includes(q)) return false;
-    return true;
-  }).sort((a, b) => new Date(a.date) - new Date(b.date));
+  if (league && m.leagueId !== league) return false;
+  if (status && m.status !== status) return false;
+  if (!ignoreDate && state.view !== "favorites" && state.selectedDate &&
+      localDayKey(m.date) !== state.selectedDate) return false;
+  if (!ignoreFavorites && state.view === "favorites" &&
+      !isFav("team", m.home.id) && !isFav("team", m.away.id) && !isFav("league", m.leagueId)) return false;
+  if (q && !`${m.home.name} ${m.away.name} ${m.league}`.toLowerCase().includes(q)) return false;
+  return true;
+}
+function filteredMatches() {
+  return state.matches.filter((m) => matchFilters(m))
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
+}
+
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+const hasScore = (m) => m.score && m.score.home != null && m.score.away != null;
+function teamRow(m, side) {
+  const team = m[side];
+  const row = el("div", "team-row");
+  const goals = hasScore(m) ? m.score[side] : null;
+  const other = hasScore(m) ? m.score[side === "home" ? "away" : "home"] : null;
+  if (hasScore(m) && goals > other) row.classList.add("is-winner");
+  if (hasScore(m) && goals < other) row.classList.add("is-loser");
+  const name = el("span", "team-name", team.name);
+  name.title = team.name;
+  row.append(crest(team), name);
+  if (hasScore(m)) row.append(el("span", "team-score", String(goals)));
+  row.append(favButton("team", team.id, team.name, true));
+  return row;
+}
+
+function infoRow(team, stats) {
+  if (!stats) return null;
+  const row = el("div", "info-row");
+  row.append(el("span", "info-team", team.short || team.tla || team.name));
+  if (stats.form && stats.form.length) row.append(formEl(stats.form, team.name));
+  row.append(el("span", "info-avg",
+    `méd. ${fmtNum(stats.gfPer)} marcados · ${fmtNum(stats.gaPer)} sofridos`));
+  return row;
 }
 
 function matchCard(m) {
   const card = el("article", "card");
   card.tabIndex = 0;
-  card.setAttribute("role", "button");
-  card.setAttribute("aria-label", `Ver histórico de ${m.home.name} contra ${m.away.name}`);
-  card.addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); openMatch(m); }
-  });
+  card.dataset.matchId = String(m.id);
+  // Sem role="button": o card contém as estrelas (botões) e interativo
+  // dentro de interativo quebra leitores de tela. Enter/Espaço abre.
+  card.setAttribute("aria-label", `Ver histórico de ${m.home.name} contra ${m.away.name} (Enter para abrir)`);
   const top = el("div", "card-top");
-  top.append(el("span", null, m.league), el("span", "status status-" + m.status,
-    `${statusLabel[m.status] || m.status} · ${fmtDate(m.date)}`));
-  const teams = el("div", "teams");
-  const home = el("div", "team"); home.append(crest(m.home), el("span", "team-name", m.home.name));
-  const away = el("div", "team away"); away.append(el("span", "team-name", m.away.name), crest(m.away));
-  const middle = m.score ? el("span", "score", `${m.score.home} × ${m.score.away}`) : el("span", "vs", "×");
-  teams.append(home, middle, away);
-  const stats = el("div", "card-stats");
-  if (m.homeStats && m.awayStats) {
-    const s1 = el("span"); s1.append("Gols/jogo: ", Object.assign(el("strong"), { textContent: `${fmtNum(m.homeStats.gfPer)} × ${fmtNum(m.awayStats.gfPer)}` }));
-    const s2 = el("span"); s2.append("Sofridos/jogo: ", Object.assign(el("strong"), { textContent: `${fmtNum(m.homeStats.gaPer)} × ${fmtNum(m.awayStats.gaPer)}` }));
-    stats.append(s1, s2);
+  const status = el("span", "status status-" + m.status);
+  if (m.status === "live") status.append(el("span", "live-dot"));
+  status.append(document.createTextNode(
+    `${statusLabel[m.status] || m.status} · ${dayMonth(localDayKey(m.date))} ${fmtTime(m.date)}`));
+  top.append(status);
+  if (m.venue) top.append(el("span", "card-venue", m.venue));
+  card.append(top, teamRow(m, "home"), teamRow(m, "away"));
+  const infos = [infoRow(m.home, m.homeStats), infoRow(m.away, m.awayStats)].filter(Boolean);
+  if (infos.length) {
+    const box = el("div", "card-infos");
+    infos.forEach((r) => box.append(r));
+    card.append(box);
   }
-  const favs = el("div", "card-stats");
-  favs.append(favButton("team", m.home.id, m.home.name), favButton("team", m.away.id, m.away.name),
-    el("span", "muted", "Toque para ver o histórico"));
-  card.append(top, teams, stats, favs);
-  card.addEventListener("click", () => openMatch(m));
   return card;
+}
+
+/* Agrupamento por liga: ordem estável da lista de ligas da fonte
+   (state.leagues); liga fora da lista vai para o fim, em ordem alfabética.
+   Jogos dentro do grupo por horário (filteredMatches já ordena). */
+function groupByLeague(list) {
+  const order = new Map(state.leagues.map((l, i) => [String(l.id), i]));
+  const groups = new Map();
+  list.forEach((m) => {
+    const key = String(m.leagueId);
+    if (!groups.has(key)) groups.set(key, { id: m.leagueId, name: m.league, matches: [] });
+    groups.get(key).matches.push(m);
+  });
+  return [...groups.values()].sort((a, b) => {
+    const oa = order.has(String(a.id)) ? order.get(String(a.id)) : Infinity;
+    const ob = order.has(String(b.id)) ? order.get(String(b.id)) : Infinity;
+    return oa !== ob ? oa - ob : a.name.localeCompare(b.name, "pt-BR");
+  });
 }
 
 function renderMatches() {
   const list = filteredMatches();
-  const grid = $("#matchGrid"); grid.replaceChildren(...list.map(matchCard));
-  $("#emptyState").hidden = list.length > 0;
-  $("#matchCount").textContent = `${list.length} jogo(s)`;
+  const grid = $("#matchGrid");
+  const frag = document.createDocumentFragment();
+  groupByLeague(list).forEach((g) => {
+    const section = el("section", "league-group");
+    const head = el("div", "league-head");
+    head.append(el("h3", "league-name", g.name),
+      el("span", "league-count", `${g.matches.length} jogo(s)`),
+      favButton("league", g.id, g.name, true));
+    const cards = el("div", "league-cards");
+    g.matches.forEach((m) => cards.append(matchCard(m)));
+    section.append(head, cards);
+    frag.append(section);
+  });
+  grid.replaceChildren(frag);
+  renderEmptyState(list);
+  let suffix;
+  if (state.view === "favorites") suffix = " · favoritos, todas as datas";
+  else if (!state.selectedDate) suffix = " · todas as datas";
+  else if (state.selectedDate === todayKey()) suffix = ` · hoje, ${dayMonth(state.selectedDate)}`;
+  else suffix = ` · ${dayMonth(state.selectedDate)}/${parseDayKey(state.selectedDate).getFullYear()}`;
+  $("#matchCount").textContent = `${list.length} jogo(s)${suffix}`;
 }
+
+/* Estado vazio honesto: mantém a seleção e oferece atalho, sem trocar
+   de dia sozinho. O próximo dia considera busca/liga/status atuais. */
+function nextDayWithGames() {
+  const from = state.selectedDate || todayKey();
+  const days = state.matches
+    .filter((m) => matchFilters(m, { ignoreDate: true, ignoreFavorites: true }))
+    .map((m) => localDayKey(m.date))
+    .filter((k) => k > from)
+    .sort();
+  return days[0] || null;
+}
+function renderEmptyState(list) {
+  const box = $("#emptyState");
+  box.hidden = list.length > 0;
+  if (list.length) return;
+  box.replaceChildren();
+  const title = el("p");
+  const hint = el("p", "muted");
+  const actions = el("div", "empty-actions");
+  const addBtn = (label, fn, primary = true) => {
+    const b = el("button", "btn" + (primary ? " btn-primary" : ""), label);
+    b.type = "button";
+    b.addEventListener("click", (e) => {
+      fn(); // o botão some com o estado vazio; foco vai ao título da lista
+      if (e.detail === 0) $("#jogosTitle").focus({ preventScroll: true });
+    });
+    actions.append(b);
+  };
+  if (state.view === "favorites") {
+    title.append(el("strong", null, "Nenhum jogo de favoritos com esses filtros."));
+    hint.textContent = "Favoritos mostram todas as datas; confira a busca, a liga e o status, ou favorite um time na estrela do card.";
+    addBtn("Ver jogos de hoje", () => selectDate(todayKey(), { center: true }));
+  } else if (state.selectedDate) {
+    const isToday = state.selectedDate === todayKey();
+    title.append(el("strong", null,
+      `Nenhum jogo ${isToday ? "hoje" : "em " + dayMonth(state.selectedDate)} com esses filtros.`));
+    hint.textContent = "O dia continua selecionado. Toque em outro dia na barra ou use o atalho:";
+    const next = nextDayWithGames();
+    if (next) addBtn(`Próximo dia com jogos: ${WEEKDAY_SHORT[parseDayKey(next).getDay()]} ${dayMonth(next)}`,
+      () => selectDate(next, { center: true }));
+    addBtn("Ver todos os jogos", () => selectDate(null), !next);
+  } else {
+    title.append(el("strong", null, "Nenhum jogo com esses filtros."));
+    hint.textContent = "Limpe a busca ou escolha outra liga/status.";
+    addBtn("Limpar filtros e voltar para hoje", clearFilters);
+  }
+  box.append(title, hint, actions);
+}
+
+/* Delegação: um listener para todos os cards/estrelas da lista. */
+$("#matchGrid").addEventListener("click", (e) => {
+  const fav = e.target.closest(".fav-btn");
+  if (fav) {
+    const { favType, favId, favName } = fav.dataset;
+    toggleFav(favType, favId, favName); // recria os cards
+    if (e.detail === 0) { // teclado: devolve o foco à estrela equivalente
+      const again = [...document.querySelectorAll("#matchGrid .fav-btn")]
+        .find((b) => b.dataset.favType === favType && b.dataset.favId === favId);
+      (again || $("#emptyState:not([hidden]) .btn") || $("#jogosTitle")).focus({ preventScroll: true });
+    }
+    return;
+  }
+  const card = e.target.closest(".card");
+  if (!card) return;
+  const m = state.matches.find((x) => String(x.id) === card.dataset.matchId);
+  if (m) openMatch(m);
+});
+$("#matchGrid").addEventListener("keydown", (e) => {
+  if ((e.key !== "Enter" && e.key !== " ") || !e.target.classList?.contains("card")) return;
+  e.preventDefault();
+  const m = state.matches.find((x) => String(x.id) === e.target.dataset.matchId);
+  if (m) openMatch(m);
+});
 
 /* ---------- render: tabela, favoritos, histórico ---------- */
 async function renderStandings() {
   const leagueId = $("#leagueFilter").value || state.leagues[0]?.id;
   await loadStandings(leagueId);
+  // Troca rápida de liga: a resposta antiga não sobrescreve a nova.
+  if (leagueId !== ($("#leagueFilter").value || state.leagues[0]?.id)) return;
   const rows = state.standings[leagueId] || [];
   const league = state.leagues.find((l) => l.id === leagueId);
   $("#tableLeague").textContent = league ? league.name : "";
@@ -171,11 +378,15 @@ async function renderStandings() {
   rows.forEach((r) => {
     const tr = el("tr");
     tr.append(el("td", null, r.position));
-    const tc = el("td", "team-cell"); tc.append(r.team.name);
+    const tc = el("td", "team-cell");
+    const inner = el("div", "team-cell-inner");
+    const tname = el("span", "team-cell-name", r.team.name); tname.title = r.team.name;
+    inner.append(crest(r.team, "crest-sm"), tname);
+    tc.append(inner);
     tr.append(tc, el("td", null, r.points), el("td", null, r.played), el("td", null, r.wins),
       el("td", null, r.draws), el("td", null, r.losses), el("td", null, r.goalsFor),
       el("td", null, r.goalsAgainst), el("td", null, r.goalDifference));
-    const fc = el("td"); fc.append(formEl(r.form)); tr.append(fc);
+    const fc = el("td"); fc.append(formEl(r.form, r.team.name)); tr.append(fc);
     const fav = el("td"); fav.append(favButton("team", r.team.id, r.team.name)); tr.append(fav);
     tbody.append(tr);
   });
@@ -214,6 +425,10 @@ function openModal(build) {
 function closeModal() {
   $("#modalBackdrop").hidden = true;
   if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  else if (lastFocus?.dataset?.matchId) { // card recriado (estrela no modal)
+    const card = document.querySelector(`#matchGrid .card[data-match-id="${CSS.escape(lastFocus.dataset.matchId)}"]`);
+    (card || $("#jogosTitle")).focus({ preventScroll: true });
+  }
 }
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Tab" || $("#modalBackdrop").hidden) return;
@@ -244,8 +459,15 @@ function openMatch(m) {
   pushHistory("jogo", `${m.home.name} × ${m.away.name}`);
   openModal((c) => {
     c.append(el("p", "muted", `${m.league} · ${fmtDate(m.date)} · ${statusLabel[m.status] || m.status}${m.venue ? " · " + m.venue : ""}`));
-    const h = el("h2", null, `${m.home.name} × ${m.away.name}`); h.id = "modalTitle"; c.append(h);
-    if (m.score) c.append(el("p", null, `Placar: ${m.score.home} × ${m.score.away}`));
+    const h = el("h2", "modal-teams"); h.id = "modalTitle";
+    const side = (team) => {
+      const d = el("span", "modal-team");
+      d.append(crest(team, "crest-lg"), el("span", "modal-team-name", team.name));
+      return d;
+    };
+    h.append(side(m.home), el("span", "vs", "×"), side(m.away));
+    c.append(h);
+    if (hasScore(m)) c.append(el("p", null, `Placar: ${m.score.home} × ${m.score.away}`));
     const favs = el("div", "card-stats");
     favs.append(favButton("team", m.home.id, m.home.name), el("span", null, m.home.name),
       favButton("team", m.away.id, m.away.name), el("span", null, m.away.name),
@@ -539,6 +761,93 @@ function renderProfile(c) {
 }
 $("#accountBtn").addEventListener("click", openAccount);
 
+/* ---------- barra de datas ----------
+   Janela de -7 a +14 dias em torno de hoje, todos visíveis.
+   A contagem de cada dia considera só a data (sem busca/liga/status),
+   para a barra servir de mapa dos dias com jogos.
+   Data fora da janela escolhida no input funciona normalmente:
+   nenhum item da barra fica selecionado. */
+const DATE_BAR_BEFORE = 7, DATE_BAR_AFTER = 14;
+function buildDateBar(centerToday = false) {
+  const bar = $("#dateBar");
+  const prevScroll = bar.scrollLeft;
+  const counts = new Map();
+  state.matches.forEach((m) => {
+    const k = localDayKey(m.date);
+    if (k) counts.set(k, (counts.get(k) || 0) + 1);
+  });
+  const today = todayKey();
+  const frag = document.createDocumentFragment();
+  for (let i = -DATE_BAR_BEFORE; i <= DATE_BAR_AFTER; i++) {
+    const key = addDaysKey(today, i);
+    const d = parseDayKey(key);
+    const n = counts.get(key) || 0;
+    const isToday = key === today;
+    const b = el("button", "date-day" + (isToday ? " is-today" : ""));
+    b.type = "button";
+    b.dataset.day = key;
+    const yearPart = d.getFullYear() !== parseDayKey(today).getFullYear() ? ` de ${d.getFullYear()}` : "";
+    b.setAttribute("aria-label",
+      `${isToday ? "hoje, " : ""}${WEEKDAY_FULL[d.getDay()]}, ${d.getDate()} de ${MONTH_FULL[d.getMonth()]}${yearPart}, ` +
+      (n === 0 ? "sem jogos" : n === 1 ? "1 jogo" : `${n} jogos`));
+    b.append(el("span", "date-dow", isToday ? "Hoje" : WEEKDAY_SHORT[d.getDay()]),
+      el("span", "date-num", dayMonth(key)),
+      el("span", "date-count" + (n ? "" : " is-empty"), n ? String(n) : "·"));
+    b.addEventListener("click", () => selectDate(key));
+    frag.append(b);
+  }
+  bar.replaceChildren(frag);
+  syncDateUI();
+  if (centerToday) centerInBar(today);
+  else bar.scrollLeft = prevScroll;
+}
+function centerInBar(key) {
+  const bar = $("#dateBar");
+  const btn = bar.querySelector(`[data-day="${key}"]`);
+  if (!btn) return;
+  bar.scrollLeft = btn.offsetLeft - (bar.clientWidth - btn.offsetWidth) / 2;
+}
+/* Sincroniza barra, input de data e chips com state.selectedDate/view.
+   Chip ativo é derivado: Hoje = data de hoje; Todos = sem data;
+   Favoritos = view de favoritos (que ignora a data). */
+function syncDateUI() {
+  $("#dateFilter").value = state.selectedDate || "";
+  document.querySelectorAll("#dateBar .date-day").forEach((b) => {
+    const sel = state.view !== "favorites" && b.dataset.day === state.selectedDate;
+    b.classList.toggle("is-selected", sel);
+    b.setAttribute("aria-pressed", String(sel));
+  });
+  $("#dateBar").classList.toggle("is-ignored", state.view === "favorites");
+  $("#dateBarNote").textContent = state.view === "favorites"
+    ? "favoritos mostram todas as datas"
+    : !state.selectedDate ? "todas as datas"
+    : state.selectedDate === todayKey() ? "hoje selecionado"
+    : `${dayMonth(state.selectedDate)}/${parseDayKey(state.selectedDate).getFullYear()} selecionado`;
+  const active = state.view === "favorites" ? "favorites"
+    : !state.selectedDate ? "all"
+    : state.selectedDate === todayKey() ? "today" : null;
+  document.querySelectorAll(".chip").forEach((ch) => {
+    ch.classList.toggle("is-active", ch.dataset.view === active);
+    ch.setAttribute("aria-pressed", String(ch.dataset.view === active));
+  });
+}
+function selectDate(key, { center = false } = {}) {
+  state.view = "all";
+  state.selectedDate = key;
+  syncDateUI();
+  if (center && key) centerInBar(key);
+  renderMatches();
+}
+function clearFilters() {
+  $("#searchInput").value = ""; $("#leagueFilter").value = "";
+  $("#statusFilter").value = "";
+  state.view = "all";
+  state.selectedDate = todayKey();
+  syncDateUI();
+  centerInBar(state.selectedDate);
+  renderAll();
+}
+
 /* ---------- filtros ---------- */
 let searchTimer;
 $("#searchInput").addEventListener("input", () => {
@@ -548,19 +857,18 @@ $("#searchInput").addEventListener("input", () => {
   if (q.length >= 3) searchTimer = setTimeout(() => pushHistory("busca", q), 900);
 });
 $("#leagueFilter").addEventListener("change", () => { renderMatches(); renderStandings(); });
-$("#dateFilter").addEventListener("change", renderMatches);
-$("#statusFilter").addEventListener("change", renderMatches);
-$("#clearFilters").addEventListener("click", () => {
-  $("#searchInput").value = ""; $("#leagueFilter").value = "";
-  $("#dateFilter").value = ""; $("#statusFilter").value = "";
-  setView("all"); renderAll();
+$("#dateFilter").addEventListener("change", (e) => {
+  // Vazio = todas as datas; fora da janela da barra também funciona.
+  selectDate(e.target.value || null, { center: true });
 });
-function setView(view) {
-  state.view = view;
-  document.querySelectorAll(".chip").forEach((ch) => ch.classList.toggle("is-active", ch.dataset.view === view));
-}
+$("#statusFilter").addEventListener("change", renderMatches);
+$("#clearFilters").addEventListener("click", clearFilters);
 document.querySelectorAll(".chip").forEach((ch) =>
-  ch.addEventListener("click", () => { setView(ch.dataset.view); renderMatches(); }));
+  ch.addEventListener("click", () => {
+    if (ch.dataset.view === "all") selectDate(null);
+    else if (ch.dataset.view === "today") selectDate(todayKey(), { center: true });
+    else { state.view = "favorites"; syncDateUI(); renderMatches(); }
+  }));
 $("#clearHistory").addEventListener("click", () => {
   state.history = []; save("fr_history", []); renderHistory();
   if (state.supabase && state.user) state.supabase.from("history").delete().eq("user_id", state.user.id);
@@ -568,6 +876,7 @@ $("#clearHistory").addEventListener("click", () => {
 
 /* ---------- início ---------- */
 (async function init() {
+  buildDateBar(true); // hoje selecionado e centralizado desde o carregamento
   let data;
   try { data = await loadData(); }
   catch { $("#sourceBanner").textContent = "Não foi possível carregar os dados agora. Recarregue a página."; return; }
@@ -583,6 +892,7 @@ $("#clearHistory").addEventListener("click", () => {
   state.leagues.forEach((l) => {
     const o = el("option", null, l.name); o.value = l.id; select.append(o);
   });
+  buildDateBar(true); // agora com a contagem de jogos de cada dia
   renderAll();
   refreshUser();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
