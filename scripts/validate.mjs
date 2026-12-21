@@ -85,7 +85,29 @@ ok(css.includes(".date-bar{position:relative"), "barra posicionada (centraliza h
 ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" type="button" aria-pressed="true"'),
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
+// 11. Assets versionados (cache-busting) e cache do service worker
+const ASSET_V = "20261220d";
+for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
+  const text = read(f);
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=(?!20261220d\b)/.test(text),
+    `assets em ?v=${ASSET_V}: ${f}`);
+}
+ok(read("src/sw.js").includes('"football-radar-v4"'), "cache do SW em football-radar-v4");
+
+// 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
+ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
+  "forma V/E/D em linha horizontal (sem coluna, sem quebra)");
+ok(/\.form span\{[^}]*align-items:center;justify-content:center[^}]*line-height:1/.test(css),
+  "letra da bolinha centralizada nos dois eixos");
+ok(css.includes("overflow-x:clip"), "página sem rolagem horizontal");
+ok(css.includes(".league-name{flex:1;min-width:0"), "nome da liga trunca sem empurrar estrela");
+ok(css.includes("grid-template-columns:minmax(0,1fr) minmax(0,1fr)"),
+  "filtros em grade mobile sem depender de largura intrínseca");
+ok(css.includes(".info-avg{flex:1 1 230px"), "média só ao lado da forma se couber inteira");
+ok(css.includes(".brand{display:flex;align-items:center;justify-content:center;gap:6px;min-width:44px"),
+  "marca com alvo de toque de 44px mesmo só com ícone");
+ok(css.includes("minmax(140px,2fr) minmax(105px,1fr) minmax(142px,1fr)"),
+  "filtros em linha cabem no painel a partir de 720px");
+
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);
-
-ok(indexHtml.includes("styles.css?v=") && indexHtml.includes("app.js?v="), "assets CSS/JS versionados (cache-busting)");
