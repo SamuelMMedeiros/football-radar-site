@@ -19,7 +19,8 @@ src/                    front estático (publish do Netlify)
   data/demo.json        dados de DEMONSTRAÇÃO rotulados (times fictícios)
   manifest.webmanifest / sw.js / assets/   PWA
 netlify/functions/
-  football.mjs          proxy/cache da API de futebol (chave só em env var)
+  football.mjs          proxy/cache multi-fonte (chaves só em env vars)
+  crest.mjs             proxy de escudos same-origin (allowlist anti-SSRF)
 supabase/schema.sql     profiles + favorites + history, com RLS por usuário
 scripts/validate.mjs    validação local (npm test)
 docs/APIS.md            pesquisa de APIs gratuitas e limites verificados
@@ -33,7 +34,8 @@ netlify.toml            publish, functions, CSP e headers de segurança
   recuperar senha, Meus dados (nome, exportar JSON, apagar dados, sair).
 - **Sem projeto Supabase configurado:** o login aparece como "em configuração"
   e nada quebra.
-- **Sem chave da API de futebol:** o site mostra a demonstração rotulada.
+- **Sem chave da API de futebol:** entram só as ligas do OpenLigaDB (sem
+  chave); se nenhuma fonte responder, o site mostra a demonstração rotulada.
 
 ## Rodar localmente
 
@@ -80,12 +82,28 @@ Para testar a função com chave real, use `netlify dev` com
 
 | Variável | Onde | Obrigatória |
 |---|---|---|
-| `FOOTBALL_DATA_API_KEY` | Netlify (env) | Para dados reais |
+| `FOOTBALL_DATA_API_KEY` | Netlify (env) | Para a fonte primária |
 | `FOOTBALL_COMPETITIONS` | Netlify (env) | Não (padrão embutido) |
+| `FOOTBALLCHARTS_API_KEY` | Netlify (env) | Não (liga Série B, MLS e divisões menores) |
+| `THESPORTSDB_API_KEY` | Netlify (env) | Não (chave premium; liga Copa do Brasil, Sudamericana etc.) |
+| `FOOTBALLCHARTS_LEAGUES` / `OPENLIGADB_LEAGUES` | Netlify (env) | Não (padrão embutido) |
 | `supabaseUrl` / `supabaseAnonKey` | `src/js/config.js` | Para login |
 
-## Limites conhecidos da fonte gratuita
+## Fontes de dados e limites
 
-10 req/min (o cache da função fica muito abaixo disso), placares atrasados,
-sem Libertadores/Série B/Copa do Brasil, sem xG/escanteios/cartões.
-Detalhes e fontes em `docs/APIS.md`.
+Quatro fontes combinadas com deduplicação e degradação graciosa (detalhes,
+termos e números medidos em `docs/APIS.md`):
+
+1. **football-data.org** (chave gratuita): 10 req/min, placares atrasados,
+   12 competições do plano gratuito (incl. Brasileirão, Euro e Copa do
+   Mundo) + Libertadores quando a conta libera. Sem xG/escanteios/cartões.
+2. **OpenLigaDB** (sem chave, ODbL): 2./3. Bundesliga, DFB-Pokal, Europa e
+   Conference League — sempre ligada.
+3. **Football Charts** (chave gratuita de uso pessoal, pendente de
+   cadastro): Brasileirão Série B, MLS e divisões menores da Europa.
+4. **TheSportsDB** (só chave premium; a gratuita é só para teste): Copa do
+   Brasil, Sudamericana, Argentina etc.
+
+Escudos são servidos pelo proxy same-origin `/.netlify/functions/crest`
+(allowlist fechada), porque direto do CDN de origem eles falhavam no
+celular.

@@ -11,7 +11,7 @@ const ok = (cond, label) => { console.log(`${cond ? "OK  " : "FAIL"} ${label}`);
 const read = (p) => readFileSync(join(root, p), "utf8");
 
 // 1. Sintaxe JS
-for (const f of ["src/js/app.js", "src/js/config.js", "src/js/theme-init.js", "src/sw.js", "netlify/functions/football.mjs"]) {
+for (const f of ["src/js/app.js", "src/js/config.js", "src/js/theme-init.js", "src/sw.js", "netlify/functions/football.mjs", "netlify/functions/crest.mjs"]) {
   try { execFileSync("node", ["--check", join(root, f)]); ok(true, `sintaxe ${f}`); }
   catch { ok(false, `sintaxe ${f}`); }
 }
@@ -43,7 +43,7 @@ function walk(dir) {
     return statSync(p).isDirectory() ? walk(p) : [p];
   });
 }
-for (const file of [...walk(src), join(root, "netlify/functions/football.mjs")]) {
+for (const file of [...walk(src), join(root, "netlify/functions/football.mjs"), join(root, "netlify/functions/crest.mjs")]) {
   if (/\.(png|svg)$/.test(file)) continue;
   const text = readFileSync(file, "utf8");
   // termos.html cita a ausência de previsão — permitido; o resto não pode citar.
@@ -54,8 +54,8 @@ for (const file of [...walk(src), join(root, "netlify/functions/football.mjs")])
 
 // 7. Segredos: config só com URL + chave pública, .env.example sem valores, sem service_role
 ok(/supabaseUrl:\s*"https:\/\/[a-z0-9]+\.supabase\.co"/.test(read("src/js/config.js")) && /supabaseAnonKey:\s*"sb_publishable_/.test(read("src/js/config.js")), "config.js com URL e chave pública do Supabase");
-ok(!/^FOOTBALL_DATA_API_KEY=.+/m.test(read(".env.example")), ".env.example sem chave real");
-const allText = [...walk(src), join(root, "netlify/functions/football.mjs")]
+ok(!/^[A-Z_]*API_KEY=.+/m.test(read(".env.example")), ".env.example sem chave real");
+const allText = [...walk(src), join(root, "netlify/functions/football.mjs"), join(root, "netlify/functions/crest.mjs")]
   .filter((f) => !/\.(png|svg)$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");
 ok(!/service_role\s*[:=]\s*["'][^"']+/.test(allText), "nenhuma chave secreta no código");
 
@@ -86,13 +86,13 @@ ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" t
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
 // 11. Assets versionados (cache-busting) e cache do service worker
-const ASSET_V = "20261220d";
+const ASSET_V = "20261220e";
 for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
   const text = read(f);
-  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=(?!20261220d\b)/.test(text),
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0261220e\b)/.test(text),
     `assets em ?v=${ASSET_V}: ${f}`);
 }
-ok(read("src/sw.js").includes('"football-radar-v4"'), "cache do SW em football-radar-v4");
+ok(read("src/sw.js").includes('"football-radar-v5"'), "cache do SW em football-radar-v5");
 
 // 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
 ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
@@ -108,6 +108,18 @@ ok(css.includes(".brand{display:flex;align-items:center;justify-content:center;g
   "marca com alvo de toque de 44px mesmo só com ícone");
 ok(css.includes("minmax(140px,2fr) minmax(105px,1fr) minmax(142px,1fr)"),
   "filtros em linha cabem no painel a partir de 720px");
+
+// 13. Escudos via proxy, forma no modal, tabela sob demanda, SW seguro
+ok(appJs.includes("crestProxy") && appJs.includes("/.netlify/functions/crest?id="),
+  "escudos pela mesma origem (proxy) com retry/sigla");
+ok(read("netlify/functions/crest.mjs").includes("max-age=604800"),
+  "proxy de escudos com cache longo e allowlist");
+ok(css.includes(".kv .form") && !css.includes(".kv span{display:block}"),
+  "forma do modal em linha (sem colisao .kv span)");
+ok(!indexHtml.includes('id="standings"') && appJs.includes("#liga/") && appJs.includes("#time/"),
+  "tabela sob demanda (liga/time), fora da home");
+ok(read("src/sw.js").includes("no-cache") && read("src/sw.js").includes("clients.claim"),
+  "SW: HTML revalidado e atualizacao forcada");
 
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);

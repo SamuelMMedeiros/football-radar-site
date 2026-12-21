@@ -239,9 +239,13 @@ footer a{display:inline-block;padding:12px 6px}
 .bar i.right::after{left:auto;right:0;background:var(--warn)}
 .kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:14px 0}
 .kv div{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px;min-width:0}
-.kv span{display:block;font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
+/* Só o rótulo é bloco. NÃO usar ".kv span": essa regra também pegava o
+   .form e as bolinhas (spans) e, por vir depois no arquivo, vencia o
+   display:flex — a forma do modal empilhava em coluna no celular. */
+.kv .kv-label{display:block;font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
 .kv strong{font-size:1.05rem;overflow-wrap:anywhere}
-.kv .form{margin-top:4px}
+.kv .form{margin-top:4px;display:inline-flex;flex-direction:row;flex-wrap:nowrap}
+.kv .form span{display:flex;flex:0 0 var(--ball)}
 .form-stack{display:flex;flex-direction:column;gap:12px;margin-top:14px}
 .form-stack label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:.9rem;min-width:0}
 .form-stack input{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--border);
@@ -254,6 +258,71 @@ footer a{display:inline-block;padding:12px 6px}
 .steps{display:flex;gap:6px;margin:10px 0}
 .steps i{flex:1;height:5px;border-radius:3px;background:var(--border)}
 .steps i.on{background:var(--accent)}
+
+/* ---------- navegação liga/time (tabela sob demanda) ----------
+   A home mostra só jogos. Tabela aparece na visão da liga (cabeçalho da
+   liga ou busca) e na visão do time (clique no escudo+nome do card). */
+[hidden]{display:none!important}
+.team-link{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:44px;
+  padding:2px 4px 2px 0;border:none;border-radius:10px;background:none;color:inherit;
+  font:inherit;text-align:left;cursor:pointer}
+.team-link:hover .team-name,.team-link:hover .team-cell-name{color:var(--accent)}
+.league-link{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;
+  padding:2px 0;border:none;border-radius:10px;background:none;color:inherit;
+  font:inherit;text-align:left;cursor:pointer}
+.league-link:hover .league-name{color:var(--accent)}
+.league-link .league-name{font-size:1.02rem;font-weight:700;text-align:left}
+.league-link-hint{flex:none;color:var(--muted);font-size:.82rem;font-weight:700;white-space:nowrap}
+.inline-link{border:none;background:none;padding:12px 2px;margin:-12px 0;color:var(--accent);
+  font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.team-link:focus-visible,.league-link:focus-visible,.search-chip:focus-visible,
+.back-btn:focus-visible,.btn:focus-visible,.mini-open:focus-visible,.inline-link:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+.crest-xl{width:72px;height:72px;border-radius:18px;padding:6px}
+.crest-xl .crest-fallback{font-size:1.15rem}
+.fav-btn.has-label{width:auto;padding:4px 12px 4px 8px;gap:6px;border:1px solid var(--border);
+  background:var(--surface2);color:var(--text);font:inherit;font-weight:700;font-size:.9rem}
+.fav-btn.has-label.is-fav{color:var(--warn);border-color:var(--warn)}
+.search-results{margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
+.search-results-title{font-size:.85rem;font-weight:700;color:var(--muted);margin:0 0 8px}
+.search-chips{display:flex;flex-wrap:wrap;gap:8px}
+.search-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;max-width:100%;
+  padding:6px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);
+  color:var(--text);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
+.search-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-chip:hover{border-color:var(--accent)}
+.search-chip.league-link,.search-chip.team-link{flex:0 1 auto}
+.detail-head{display:flex;flex-direction:column;gap:12px;margin:8px 0 16px}
+.back-btn{align-self:flex-start}
+.detail-title{margin:0;font-size:1.45rem;line-height:1.2;overflow-wrap:anywhere}
+.team-hero{display:flex;align-items:center;gap:14px;min-width:0}
+.team-hero-text{flex:1;min-width:0}
+.team-hero-text .detail-meta{margin-top:2px}
+.detail-meta{color:var(--muted);margin:0;overflow-wrap:anywhere}
+.detail-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.detail-section{margin:22px 0}
+.detail-section h3{margin:0 0 10px;font-size:1.05rem}
+.detail-form-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.detail-form-row .form{--ball:24px;gap:5px}
+.mini-list{display:flex;flex-direction:column;gap:8px}
+.mini-match{display:flex;align-items:center;gap:10px;min-width:0;background:var(--surface);
+  border:1px solid var(--border);border-radius:12px;padding:6px 10px 6px 12px}
+.mini-date{flex:none;color:var(--muted);font-size:.82rem;font-weight:700;white-space:nowrap}
+.mini-venue{flex:none;color:var(--muted);font-size:.78rem;font-weight:700}
+.mini-open{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-width:44px;min-height:44px;padding:6px 10px;border:1px solid var(--border);border-radius:10px;
+  background:var(--surface2);color:var(--text);font:inherit;font-weight:800;cursor:pointer;white-space:nowrap}
+.mini-open:hover{border-color:var(--accent)}
+.result-badge{flex:none;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;
+  justify-content:center;font-size:.72rem;font-weight:800;line-height:1;border:1px solid var(--border)}
+.result-badge.f-V{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.result-badge.f-E{background:var(--muted);color:var(--bg);border-color:var(--muted)}
+.result-badge.f-D{background:var(--danger);color:var(--danger-text);border-color:var(--danger)}
+.table-wrap tr.is-highlight td{background:var(--surface2)}
+.table-wrap tr.is-highlight .team-cell-name{color:var(--accent)}
+.source-attribution{overflow-wrap:anywhere}
+.modal .team-link{flex:none;width:100%}
+td.team-cell .team-link{gap:9px;padding:0}
 
 /* Celular estreito: marca só com o ícone (o link mantém o aria-label),
    senão ícone + "Football Radar" + tema + "Minha conta" passa de 320px. */

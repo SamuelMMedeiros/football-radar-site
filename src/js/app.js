@@ -4,7 +4,8 @@ const cfg = window.FOOTBALL_RADAR_CONFIG || {};
 const authConfigured = Boolean(cfg.supabaseAnonKey && /^https:\/\/[^\s]+\.supabase\.co$/.test(cfg.supabaseUrl || ""));
 
 const state = {
-  source: "demo", sourceLabel: "", leagues: [], matches: [], standings: {},
+  source: "demo", sourceLabel: "", attributions: [], leagues: [], matches: [], standings: {},
+  route: { name: "home" },
   view: "all", selectedDate: null, user: null, supabase: null,
   favorites: load("fr_favorites", []),       // [{type:'team'|'league', id, name}]
   history: load("fr_history", [])            // [{kind:'busca'|'jogo', label, at}]
@@ -71,16 +72,22 @@ async function loadData() {
   return r.json();
 }
 
-async function loadStandings(leagueId) {
-  if (!leagueId || state.standings[leagueId]) return;
-  if (state.source === "demo") return;
-  try {
-    const r = await fetch(`/.netlify/functions/football?resource=standings&league=${encodeURIComponent(leagueId)}`);
-    if (r.ok) {
-      const data = await r.json();
-      if (Array.isArray(data.standings)) state.standings[leagueId] = data.standings;
-    }
-  } catch { /* tabela fica vazia com aviso */ }
+const standingsPromises = new Map();
+function loadStandings(leagueId) {
+  const key = String(leagueId ?? "");
+  if (!key || state.standings[key] || state.source === "demo") return Promise.resolve();
+  if (standingsPromises.has(key)) return standingsPromises.get(key);
+  const p = (async () => {
+    try {
+      const r = await fetch(`/.netlify/functions/football?resource=standings&league=${encodeURIComponent(key)}`);
+      if (r.ok) {
+        const data = await r.json();
+        if (Array.isArray(data.standings)) state.standings[key] = data.standings;
+      }
+    } catch { /* sem tabela: a visão mostra aviso honesto */ }
+  })();
+  standingsPromises.set(key, p);
+  return p;
 }
 
 /* ---------- favoritos e histórico ---------- */
@@ -94,6 +101,8 @@ function updateFavButtons(type, id) {
     b.classList.toggle("is-fav", active);
     b.setAttribute("aria-pressed", String(active));
     b.setAttribute("aria-label", (active ? "Remover dos favoritos: " : "Favoritar: ") + b.dataset.favName);
+    const label = b.querySelector(".fav-label");
+    if (label) label.textContent = active ? "Favoritado" : "Favoritar";
   });
 }
 function toggleFav(type, id, name) {
@@ -119,14 +128,16 @@ const starSvg = () => {
   p.setAttribute("fill", "currentColor");
   s.append(p); return s;
 };
-function favButton(type, id, name, delegated = false) {
-  const b = el("button", "fav-btn" + (isFav(type, id) ? " is-fav" : ""));
+function favButton(type, id, name, delegated = false, withLabel = false) {
+  const b = el("button", "fav-btn" + (isFav(type, id) ? " is-fav" : "") + (withLabel ? " has-label" : ""));
   b.type = "button";
   b.setAttribute("aria-pressed", String(isFav(type, id)));
   b.setAttribute("aria-label", (isFav(type, id) ? "Remover dos favoritos: " : "Favoritar: ") + name);
   b.append(starSvg());
+  if (withLabel) b.append(el("span", "fav-label", isFav(type, id) ? "Favoritado" : "Favoritar"));
   b.dataset.favType = type; b.dataset.favId = String(id); b.dataset.favName = name;
-  if (!delegated) { // no #matchGrid o clique é tratado por delegação
+  if (delegated) b.dataset.delegated = "1"; // clique tratado por delegação
+  if (!delegated) {
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       const container = b.closest("#favList");
@@ -147,20 +158,44 @@ function teamInitials(team) {
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[1][0]).toUpperCase();
 }
-// variant: "" (card, 44px), "crest-lg" (modal, 52px), "crest-sm" (tabela, 28px)
+// variant: "" (card, 44px), "crest-lg" (modal), "crest-sm" (tabela/busca),
+// "crest-xl" (visão do time, 72px).
+// Escudo da football-data.org vai pelo proxy da mesma origem
+// (/.netlify/functions/crest?id={id}): direto do CDN os escudos falhavam
+// no celular e tudo virava caixinha de sigla. Outra fonte https tenta
+// direto. A sigla só aparece se a imagem realmente falhar — e, no proxy,
+// ainda tentamos a URL original antes de desistir.
+function crestSrc(team) {
+  const url = team && typeof team.crest === "string" ? team.crest.trim() : "";
+  // Back manda crestProxy (mesma origem, allowlist) para todas as fontes.
+  const proxy = team && typeof team.crestProxy === "string" ? team.crestProxy.trim() : "";
+  if (/^\/\.netlify\/functions\/crest\?[A-Za-z0-9=&%._~/-]+$/.test(proxy))
+    return { src: proxy, retry: /^https:\/\//i.test(url) ? url : null };
+  const m = url.match(/^https?:\/\/crests\.football-data\.org\/(\d+)\.(?:png|svg)(?:[?#].*)?$/i);
+  if (m) return { src: `/.netlify/functions/crest?id=${m[1]}`, retry: url };
+  if (/^https:\/\//i.test(url)) return { src: url, retry: null };
+  return null;
+}
 function crest(team, variant = "") {
   const c = el("span", "crest" + (variant ? " " + variant : ""));
   c.setAttribute("aria-hidden", "true"); // nome do time está em texto ao lado
   const fallback = () => c.replaceChildren(el("span", "crest-fallback", teamInitials(team)));
-  if (team.crest && /^https:\/\//.test(team.crest)) {
-    const img = el("img");
-    img.src = team.crest; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
-    img.referrerPolicy = "no-referrer";
-    const px = variant === "crest-lg" ? 52 : variant === "crest-sm" ? 28 : 44;
-    img.width = px; img.height = px;
-    img.addEventListener("error", fallback);
-    c.append(img);
-  } else fallback();
+  const found = crestSrc(team);
+  if (!found) { fallback(); return c; }
+  const img = el("img");
+  img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  const px = variant === "crest-xl" ? 72 : variant === "crest-lg" ? 52 : variant === "crest-sm" ? 28 : 44;
+  img.width = px; img.height = px;
+  let retried = false;
+  img.addEventListener("error", () => {
+    if (!retried && found.retry && found.retry !== img.src) {
+      retried = true;
+      img.src = found.retry;
+    } else fallback();
+  });
+  img.src = found.src;
+  c.append(img);
   return c;
 }
 function formEl(form, teamName) {
@@ -179,7 +214,7 @@ function formEl(form, teamName) {
    LOCAL, exceto na view de favoritos, que ignora a data para não esconder
    time favoritado (a barra fica atenuada e a contagem avisa). */
 function matchFilters(m, { ignoreDate = false, ignoreFavorites = false } = {}) {
-  const q = $("#searchInput").value.trim().toLowerCase();
+  const q = normalizeText($("#searchInput").value.trim());
   const league = $("#leagueFilter").value;
   const status = $("#statusFilter").value;
   if (league && m.leagueId !== league) return false;
@@ -188,7 +223,7 @@ function matchFilters(m, { ignoreDate = false, ignoreFavorites = false } = {}) {
       localDayKey(m.date) !== state.selectedDate) return false;
   if (!ignoreFavorites && state.view === "favorites" &&
       !isFav("team", m.home.id) && !isFav("team", m.away.id) && !isFav("league", m.leagueId)) return false;
-  if (q && !`${m.home.name} ${m.away.name} ${m.league}`.toLowerCase().includes(q)) return false;
+  if (q && !normalizeText(`${m.home.name} ${m.away.name} ${m.league}`).includes(q)) return false;
   return true;
 }
 function filteredMatches() {
@@ -199,6 +234,18 @@ function filteredMatches() {
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 const hasScore = (m) => m.score && m.score.home != null && m.score.away != null;
+/* Escudo+nome clicáveis: abre a visão do time (delegação no documento,
+   sem disparar o modal da partida nem a estrela ao lado). */
+function teamLink(team, variant = "", nameCls = "team-name") {
+  const b = el("button", "team-link");
+  b.type = "button";
+  b.dataset.teamId = String(team.id);
+  b.setAttribute("aria-label", `Ver dados de ${team.name}`);
+  const name = el("span", nameCls, team.name);
+  name.title = team.name;
+  b.append(crest(team, variant), name);
+  return b;
+}
 function teamRow(m, side) {
   const team = m[side];
   const row = el("div", "team-row");
@@ -206,20 +253,23 @@ function teamRow(m, side) {
   const other = hasScore(m) ? m.score[side === "home" ? "away" : "home"] : null;
   if (hasScore(m) && goals > other) row.classList.add("is-winner");
   if (hasScore(m) && goals < other) row.classList.add("is-loser");
-  const name = el("span", "team-name", team.name);
-  name.title = team.name;
-  row.append(crest(team), name);
+  row.append(teamLink(team));
   if (hasScore(m)) row.append(el("span", "team-score", String(goals)));
   row.append(favButton("team", team.id, team.name, true));
   return row;
 }
 
 function infoRow(team, stats) {
+  // Fonte nova pode não trazer estatísticas: sem bolinhas e sem médias,
+  // sem quebrar o card.
   if (!stats) return null;
+  const hasForm = Array.isArray(stats.form) && stats.form.length > 0;
+  const hasAvg = stats.gfPer != null || stats.gaPer != null;
+  if (!hasForm && !hasAvg) return null;
   const row = el("div", "info-row");
   row.append(el("span", "info-team", team.short || team.tla || team.name));
-  if (stats.form && stats.form.length) row.append(formEl(stats.form, team.name));
-  row.append(el("span", "info-avg",
+  if (hasForm) row.append(formEl(stats.form, team.name));
+  if (hasAvg) row.append(el("span", "info-avg",
     `méd. ${fmtNum(stats.gfPer)} marcados · ${fmtNum(stats.gaPer)} sofridos`));
   return row;
 }
@@ -273,7 +323,14 @@ function renderMatches() {
   groupByLeague(list).forEach((g) => {
     const section = el("section", "league-group");
     const head = el("div", "league-head");
-    head.append(el("h3", "league-name", g.name),
+    const leagueBtn = el("button", "league-link");
+    leagueBtn.type = "button";
+    leagueBtn.dataset.leagueId = String(g.id);
+    leagueBtn.setAttribute("aria-label", `Ver tabela e jogos de ${g.name}`);
+    const lname = el("span", "league-name", g.name);
+    lname.title = g.name;
+    leagueBtn.append(lname, el("span", "league-link-hint", "Tabela ›"));
+    head.append(leagueBtn,
       el("span", "league-count", `${g.matches.length} jogo(s)`),
       favButton("league", g.id, g.name, true));
     const cards = el("div", "league-cards");
@@ -340,17 +397,39 @@ function renderEmptyState(list) {
   box.append(title, hint, actions);
 }
 
-/* Delegação: um listener para todos os cards/estrelas da lista. */
-$("#matchGrid").addEventListener("click", (e) => {
-  const fav = e.target.closest(".fav-btn");
-  if (fav) {
+/* Delegação única no documento (home, visão da liga/time e modal):
+   estrela > time > liga > resto do card. Clicar num time nunca abre o
+   modal da partida; clicar no resto do card abre o detalhe do jogo. */
+document.addEventListener("click", (e) => {
+  const fav = e.target.closest(".fav-btn[data-fav-type]");
+  if (fav && fav.dataset.delegated === "1") {
     const { favType, favId, favName } = fav.dataset;
-    toggleFav(favType, favId, favName); // recria os cards
-    if (e.detail === 0) { // teclado: devolve o foco à estrela equivalente
-      const again = [...document.querySelectorAll("#matchGrid .fav-btn")]
+    toggleFav(favType, favId, favName); // recria os cards da home
+    if (e.detail === 0 && !document.contains(fav)) { // teclado: devolve o foco
+      const again = [...document.querySelectorAll(".fav-btn")]
         .find((b) => b.dataset.favType === favType && b.dataset.favId === favId);
       (again || $("#emptyState:not([hidden]) .btn") || $("#jogosTitle")).focus({ preventScroll: true });
     }
+    return;
+  }
+  const back = e.target.closest("[data-action='back']");
+  if (back) { goHome(); return; }
+  const teamBtn = e.target.closest("[data-team-id]");
+  if (teamBtn) {
+    if (!$("#modalBackdrop").hidden) closeModal();
+    goTeam(teamBtn.dataset.teamId);
+    return;
+  }
+  const leagueBtn = e.target.closest("[data-league-id]");
+  if (leagueBtn) {
+    if (!$("#modalBackdrop").hidden) closeModal();
+    goLeague(leagueBtn.dataset.leagueId);
+    return;
+  }
+  const mini = e.target.closest(".mini-open");
+  if (mini) {
+    const m = state.matches.find((x) => String(x.id) === mini.dataset.matchId);
+    if (m) openMatch(m);
     return;
   }
   const card = e.target.closest(".card");
@@ -358,46 +437,427 @@ $("#matchGrid").addEventListener("click", (e) => {
   const m = state.matches.find((x) => String(x.id) === card.dataset.matchId);
   if (m) openMatch(m);
 });
-$("#matchGrid").addEventListener("keydown", (e) => {
+document.addEventListener("keydown", (e) => {
   if ((e.key !== "Enter" && e.key !== " ") || !e.target.classList?.contains("card")) return;
   e.preventDefault();
   const m = state.matches.find((x) => String(x.id) === e.target.dataset.matchId);
   if (m) openMatch(m);
 });
 
-/* ---------- render: tabela, favoritos, histórico ---------- */
-async function renderStandings() {
-  const leagueId = $("#leagueFilter").value || state.leagues[0]?.id;
-  await loadStandings(leagueId);
-  // Troca rápida de liga: a resposta antiga não sobrescreve a nova.
-  if (leagueId !== ($("#leagueFilter").value || state.leagues[0]?.id)) return;
-  const rows = state.standings[leagueId] || [];
-  const league = state.leagues.find((l) => l.id === leagueId);
-  $("#tableLeague").textContent = league ? league.name : "";
-  const tbody = $("#standingsTable tbody"); tbody.replaceChildren();
+/* ---------- tabela sob demanda, visão da liga e do time ----------
+   A home não mostra tabela. Ela aparece ao clicar no cabeçalho da liga,
+   num time (card, tabela, busca ou favoritos) ou pelo atalho da busca.
+   Tudo é derivado dos jogos/tabelas já carregados, sem nova chamada
+   além da tabela da liga quando ela ainda não veio. */
+const leagueById = (id) => state.leagues.find((l) => String(l.id) === String(id));
+function leagueName(id, fallback) {
+  return leagueById(id)?.name ||
+    state.matches.find((m) => String(m.leagueId) === String(id))?.league ||
+    fallback || "Liga";
+}
+function buildTeamIndex() {
+  const index = new Map();
+  const sorted = [...state.matches].sort((a, b) => new Date(a.date) - new Date(b.date));
+  sorted.forEach((m) => {
+    [["home", m.homeStats], ["away", m.awayStats]].forEach(([side, stats]) => {
+      const team = m[side];
+      if (!team || team.id == null) return;
+      const key = String(team.id);
+      if (!index.has(key)) index.set(key, { team, leagueId: m.leagueId, league: m.league, matches: [], stats: null });
+      const entry = index.get(key);
+      entry.team = team; // nome/escudo mais recentes
+      entry.leagueId = m.leagueId;
+      entry.league = m.league;
+      entry.matches.push(m);
+      if (stats) entry.stats = stats; // estatísticas do jogo mais recente
+    });
+  });
+  Object.entries(state.standings).forEach(([leagueId, rows]) => {
+    (rows || []).forEach((r) => {
+      if (!r.team || r.team.id == null) return;
+      const key = String(r.team.id);
+      if (!index.has(key)) {
+        index.set(key, { team: r.team, leagueId, league: leagueName(leagueId), matches: [], stats: null });
+      }
+    });
+  });
+  return index;
+}
+const standingsRows = (leagueId) => state.standings[String(leagueId)] || null;
+const standingOf = (leagueId, teamId) =>
+  (standingsRows(leagueId) || []).find((r) => String(r.team?.id) === String(teamId)) || null;
+
+function buildStandingsTable(rows, highlightTeamId = null) {
+  const wrap = el("div", "table-wrap");
+  const table = el("table");
+  const thead = el("thead");
+  const htr = el("tr");
+  ["#", "Time", "P", "J", "V", "E", "D", "GP", "GC", "SG", "Forma"].forEach((h) => htr.append(el("th", null, h)));
+  const favTh = el("th");
+  favTh.append(el("span", "sr-only", "Favoritar"));
+  htr.append(favTh);
+  thead.append(htr);
+  const tbody = el("tbody");
+  const cell = (v) => el("td", null, v == null ? "—" : String(v));
   rows.forEach((r) => {
     const tr = el("tr");
-    tr.append(el("td", null, r.position));
+    if (highlightTeamId != null && String(r.team?.id) === String(highlightTeamId)) tr.classList.add("is-highlight");
+    tr.append(cell(r.position));
     const tc = el("td", "team-cell");
-    const inner = el("div", "team-cell-inner");
-    const tname = el("span", "team-cell-name", r.team.name); tname.title = r.team.name;
-    inner.append(crest(r.team, "crest-sm"), tname);
-    tc.append(inner);
-    tr.append(tc, el("td", null, r.points), el("td", null, r.played), el("td", null, r.wins),
-      el("td", null, r.draws), el("td", null, r.losses), el("td", null, r.goalsFor),
-      el("td", null, r.goalsAgainst), el("td", null, r.goalDifference));
-    const fc = el("td"); fc.append(formEl(r.form, r.team.name)); tr.append(fc);
-    const fav = el("td"); fav.append(favButton("team", r.team.id, r.team.name)); tr.append(fav);
+    tc.append(teamLink(r.team, "crest-sm", "team-cell-name"));
+    tr.append(tc, cell(r.points), cell(r.played), cell(r.wins), cell(r.draws), cell(r.losses),
+      cell(r.goalsFor), cell(r.goalsAgainst), cell(r.goalDifference));
+    const fc = el("td");
+    fc.append(formEl(r.form, r.team.name));
+    tr.append(fc);
+    const fav = el("td");
+    fav.append(favButton("team", r.team.id, r.team.name, true));
+    tr.append(fav);
     tbody.append(tr);
   });
-  $("#tableEmpty").hidden = rows.length > 0;
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
 }
+
+/* Seção de tabela que se preenche quando a fonte responde; se a liga
+   não tem tabela na fonte, mostra aviso honesto em vez de quadro vazio. */
+function tableSection(leagueId, highlightTeamId = null, heading = "Tabela") {
+  const section = el("section", "detail-section");
+  section.append(el("h3", null, heading));
+  const box = el("div");
+  section.append(box);
+  const fill = () => {
+    if (!box.isConnected && document.body.contains(section) === false && section.parentNode) return;
+    const rows = standingsRows(leagueId);
+    box.replaceChildren();
+    if (rows && rows.length) box.append(buildStandingsTable(rows, highlightTeamId));
+    else box.append(el("p", "muted", "Sem tabela para esta liga na fonte atual."));
+  };
+  if (standingsRows(leagueId)) fill();
+  else {
+    box.append(el("p", "muted", "Carregando tabela…"));
+    loadStandings(leagueId).then(() => { if (section.isConnected) fill(); });
+  }
+  return section;
+}
+
+function backButton() {
+  const b = el("button", "btn back-btn", "← Voltar aos jogos");
+  b.type = "button";
+  b.dataset.action = "back";
+  return b;
+}
+function detailTitle(text) {
+  const h = el("h2", "detail-title", text);
+  h.id = "detailTitle";
+  h.tabIndex = -1;
+  return h;
+}
+function notFoundView(what) {
+  const frag = document.createDocumentFragment();
+  const head = el("div", "detail-head");
+  head.append(backButton(), detailTitle(what),
+    el("p", "detail-meta", "Não encontramos esses dados no recorte carregado da fonte. Volte aos jogos e tente por um card ou pela busca."));
+  frag.append(head);
+  return frag;
+}
+
+function renderLeagueView(leagueId) {
+  const matches = state.matches
+    .filter((m) => String(m.leagueId) === String(leagueId))
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
+  const known = leagueById(leagueId);
+  if (!known && !matches.length) return notFoundView("Liga não encontrada");
+  const name = leagueName(leagueId);
+  const frag = document.createDocumentFragment();
+  const head = el("div", "detail-head");
+  const actions = el("div", "detail-actions");
+  actions.append(favButton("league", leagueId, name, false, true));
+  head.append(backButton(), detailTitle(name),
+    el("p", "detail-meta", `${matches.length} jogo(s) no recorte carregado · tabela e jogos da liga`),
+    actions);
+  frag.append(head, tableSection(leagueId, null, `Tabela — ${name}`));
+
+  const now = Date.now();
+  const upcoming = matches.filter((m) => m.status === "live" || new Date(m.date).getTime() >= now - 3 * 3600e3);
+  const past = matches.filter((m) => !upcoming.includes(m)).reverse().slice(0, 20);
+  const gamesSection = (title, list) => {
+    if (!list.length) return;
+    const section = el("section", "detail-section");
+    section.append(el("h3", null, title));
+    const cards = el("div", "league-cards");
+    list.forEach((m) => cards.append(matchCard(m)));
+    section.append(cards);
+    frag.append(section);
+  };
+  gamesSection("Próximos jogos", upcoming);
+  gamesSection("Jogos recentes", past);
+  if (!matches.length) frag.append(el("p", "muted", "Sem jogos desta liga no recorte carregado."));
+  return frag;
+}
+
+/* Estatísticas do time: as da fonte quando existem; senão derivadas da
+   linha da tabela ou dos jogos encerrados já carregados — sempre com o
+   recorte dito na tela, sem inventar número. */
+function teamStats(entry) {
+  if (entry.stats) {
+    return { stats: entry.stats, note: `Médias dos últimos ${entry.stats.played ?? "—"} jogos registrados na fonte.` };
+  }
+  const row = standingOf(entry.leagueId, entry.team.id);
+  if (row && row.played) {
+    return {
+      stats: {
+        played: row.played, wins: row.wins, draws: row.draws, losses: row.losses,
+        gfPer: row.goalsFor / row.played, gaPer: row.goalsAgainst / row.played, form: row.form || []
+      },
+      note: `Médias calculadas da tabela da liga (${row.played} jogos).`
+    };
+  }
+  const finished = entry.matches.filter((m) => m.status === "finished" && hasScore(m));
+  if (finished.length) {
+    let gf = 0, ga = 0, wins = 0, draws = 0, losses = 0;
+    const form = finished.map((m) => {
+      const isHome = String(m.home.id) === String(entry.team.id);
+      const f = isHome ? m.score.home : m.score.away;
+      const a = isHome ? m.score.away : m.score.home;
+      gf += f; ga += a;
+      if (f > a) { wins++; return "V"; }
+      if (f < a) { losses++; return "D"; }
+      draws++; return "E";
+    });
+    return {
+      stats: {
+        played: finished.length, wins, draws, losses,
+        gfPer: gf / finished.length, gaPer: ga / finished.length, form
+      },
+      note: `Médias calculadas dos ${finished.length} jogo(s) encerrados no recorte carregado.`
+    };
+  }
+  return { stats: null, note: "Sem estatísticas históricas deste time na fonte atual." };
+}
+
+function miniMatch(m, teamId) {
+  const isHome = String(m.home.id) === String(teamId);
+  const opp = isHome ? m.away : m.home;
+  const row = el("div", "mini-match");
+  row.append(el("span", "mini-date", `${dayMonth(localDayKey(m.date))} ${fmtTime(m.date)}`),
+    el("span", "mini-venue", isHome ? "casa" : "fora"),
+    teamLink(opp, "crest-sm", "team-cell-name"));
+  if (m.status === "finished" && hasScore(m)) {
+    const f = isHome ? m.score.home : m.score.away;
+    const a = isHome ? m.score.away : m.score.home;
+    const result = f > a ? "V" : f < a ? "D" : "E";
+    const badge = el("span", "result-badge f-" + result, result);
+    badge.setAttribute("aria-hidden", "true");
+    row.append(badge);
+  }
+  const open = el("button", "mini-open",
+    hasScore(m) ? `${m.score.home} × ${m.score.away}` : (statusLabel[m.status] || m.status));
+  open.type = "button";
+  open.dataset.matchId = String(m.id);
+  open.setAttribute("aria-label", `Ver detalhe da partida ${m.home.name} contra ${m.away.name}`);
+  row.append(open);
+  return row;
+}
+
+function renderTeamView(teamId) {
+  const entry = buildTeamIndex().get(String(teamId));
+  if (!entry) return notFoundView("Time não encontrado");
+  const { team } = entry;
+  const name = leagueName(entry.leagueId, entry.league);
+  const frag = document.createDocumentFragment();
+
+  const head = el("div", "detail-head");
+  const hero = el("div", "team-hero");
+  const heroText = el("div", "team-hero-text");
+  const meta = el("p", "detail-meta");
+  const leagueBtn = el("button", "inline-link", name);
+  leagueBtn.type = "button";
+  leagueBtn.dataset.leagueId = String(entry.leagueId);
+  leagueBtn.classList.add("league-link-inline");
+  leagueBtn.setAttribute("aria-label", `Ver tabela e jogos de ${name}`);
+  const position = el("span", null, "");
+  meta.append(leagueBtn, position);
+  heroText.append(detailTitle(team.name), meta);
+  hero.append(crest(team, "crest-xl"), heroText);
+  const actions = el("div", "detail-actions");
+  actions.append(favButton("team", team.id, team.name, false, true));
+  const leagueAction = el("button", "btn", "Ver tabela da liga");
+  leagueAction.type = "button";
+  leagueAction.dataset.leagueId = String(entry.leagueId);
+  leagueAction.classList.add("league-link-btn");
+  actions.append(leagueAction);
+  head.append(backButton(), hero, actions);
+  frag.append(head);
+
+  const paintPosition = () => {
+    const row = standingOf(entry.leagueId, team.id);
+    position.textContent = row
+      ? ` · ${row.position}º na tabela · ${row.points} pts em ${row.played} jogos`
+      : standingsRows(entry.leagueId) ? " · sem posição na tabela da fonte" : "";
+  };
+  paintPosition();
+  if (!standingsRows(entry.leagueId)) {
+    loadStandings(entry.leagueId).then(() => { if (position.isConnected) paintPosition(); });
+  }
+
+  const { stats, note } = teamStats(entry);
+  const statsSection = el("section", "detail-section");
+  statsSection.append(el("h3", null, "Forma e médias recentes"));
+  if (stats && (stats.form?.length || stats.gfPer != null || stats.gaPer != null)) {
+    if (stats.form && stats.form.length) {
+      const formRow = el("div", "detail-form-row");
+      formRow.append(formEl(stats.form, team.name),
+        el("span", "muted", `V/E/D: ${stats.wins ?? "—"}/${stats.draws ?? "—"}/${stats.losses ?? "—"}`));
+      statsSection.append(formRow);
+    }
+    const kv = el("div", "kv");
+    [["Gols marcados por jogo", fmtNum(stats.gfPer)],
+     ["Gols sofridos por jogo", fmtNum(stats.gaPer)]].forEach(([label, value]) => {
+      const d = el("div");
+      d.append(el("span", "kv-label", label), el("strong", null, value));
+      kv.append(d);
+    });
+    statsSection.append(kv, el("p", "muted", note));
+  } else {
+    statsSection.append(el("p", "muted", note));
+  }
+  frag.append(statsSection);
+
+  const sorted = [...entry.matches].sort((a, b) => new Date(a.date) - new Date(b.date));
+  const recent = sorted.filter((m) => m.status === "finished").reverse().slice(0, 8);
+  const next = sorted.filter((m) => m.status !== "finished").slice(0, 8);
+  const listSection = (title, list, emptyText) => {
+    const section = el("section", "detail-section");
+    section.append(el("h3", null, title));
+    if (list.length) {
+      const box = el("div", "mini-list");
+      list.forEach((m) => box.append(miniMatch(m, team.id)));
+      section.append(box);
+    } else section.append(el("p", "muted", emptyText));
+    frag.append(section);
+  };
+  listSection("Últimos jogos", recent, "Nenhum jogo encerrado deste time no recorte carregado.");
+  listSection("Próximos jogos", next, "Nenhum próximo jogo deste time no recorte carregado.");
+
+  frag.append(tableSection(entry.leagueId, team.id, `Tabela — ${name}`));
+  return frag;
+}
+
+/* ---------- rotas por hash: #liga/{id}, #time/{id}, resto = home ----------
+   Hash de login (tokens do OAuth/recuperação) não é rota: ignora. */
+function renderDetail({ focus = true } = {}) {
+  const detail = $("#detailView");
+  const home = $("#homeView");
+  if (state.route.name === "home") {
+    detail.hidden = true;
+    home.hidden = false;
+    $("#detailContent").replaceChildren();
+    return;
+  }
+  home.hidden = true;
+  detail.hidden = false;
+  const content = state.route.name === "league"
+    ? renderLeagueView(state.route.id)
+    : renderTeamView(state.route.id);
+  $("#detailContent").replaceChildren(content);
+  window.scrollTo({ top: 0 });
+  if (focus) $("#detailTitle")?.focus({ preventScroll: true });
+}
+function setHash(hash) {
+  if (location.hash === hash) applyRoute();
+  else location.hash = hash;
+}
+const goLeague = (id) => setHash(`#liga/${encodeURIComponent(id)}`);
+const goTeam = (id) => setHash(`#time/${encodeURIComponent(id)}`);
+function goHome() {
+  setHash("#jogos");
+  $("#jogosTitle").focus({ preventScroll: true });
+}
+function applyRoute() {
+  const hash = location.hash || "";
+  if (hash.includes("=")) return; // retorno de login, não navegação
+  const m = hash.match(/^#(liga|time)\/(.+)$/);
+  if (m) {
+    state.route = { name: m[1] === "liga" ? "league" : "team", id: decodeURIComponent(m[2]) };
+    renderDetail();
+    return;
+  }
+  const wasDetail = state.route.name !== "home";
+  state.route = { name: "home" };
+  renderDetail({ focus: false });
+  if (wasDetail && (hash === "#jogos" || hash === "" || hash === "#")) {
+    $("#jogos")?.scrollIntoView();
+  } else if (["#favoritos", "#historico", "#jogos"].includes(hash)) {
+    document.querySelector(hash)?.scrollIntoView();
+  }
+}
+window.addEventListener("hashchange", applyRoute);
+
+/* ---------- atalhos da busca: liga/time direto da pesquisa ---------- */
+const normalizeText = (s) => String(s || "").toLowerCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function renderSearchResults() {
+  const box = $("#searchResults");
+  const q = normalizeText($("#searchInput").value.trim());
+  if (q.length < 2) { box.hidden = true; box.replaceChildren(); return; }
+  const leagues = new Map();
+  state.leagues.forEach((l) => leagues.set(String(l.id), l.name));
+  state.matches.forEach((m) => { if (!leagues.has(String(m.leagueId))) leagues.set(String(m.leagueId), m.league); });
+  const leagueHits = [...leagues.entries()]
+    .filter(([, name]) => normalizeText(name).includes(q)).slice(0, 4);
+  const teamHits = [...buildTeamIndex().values()]
+    .filter((e) => normalizeText(e.team.name).includes(q) ||
+      normalizeText(e.team.short || e.team.tla || "").includes(q))
+    .sort((a, b) => a.team.name.localeCompare(b.team.name, "pt-BR"))
+    .slice(0, 6);
+  box.replaceChildren();
+  box.hidden = false;
+  box.append(el("p", "search-results-title", "Ir direto para:"));
+  if (!leagueHits.length && !teamHits.length) {
+    box.append(el("p", "muted", "Nenhuma liga ou time com esse nome no recorte carregado."));
+    return;
+  }
+  const chips = el("div", "search-chips");
+  leagueHits.forEach(([id, name]) => {
+    const b = el("button", "search-chip league-link");
+    b.type = "button";
+    b.dataset.leagueId = id;
+    b.setAttribute("aria-label", `Ver tabela e jogos de ${name}`);
+    b.append(el("span", null, `Liga: ${name} — ver tabela`));
+    chips.append(b);
+  });
+  teamHits.forEach((e) => {
+    const b = el("button", "search-chip team-link");
+    b.type = "button";
+    b.dataset.teamId = String(e.team.id);
+    b.setAttribute("aria-label", `Ver dados de ${e.team.name}`);
+    b.append(crest(e.team, "crest-sm"), el("span", null, `Time: ${e.team.name}`));
+    chips.append(b);
+  });
+  box.append(chips);
+}
+
 function renderFavorites() {
   const box = $("#favList"); box.replaceChildren();
   if (!state.favorites.length) { box.append(el("p", "muted", "Nenhum item favoritado ainda. Toque na estrela de um time ou liga.")); return; }
+  const index = buildTeamIndex();
   state.favorites.forEach((f) => {
     const item = el("div", "list-item");
-    item.append(el("span", null, `${f.type === "league" ? "Liga" : "Time"} · ${f.name}`), favButton(f.type, f.id, f.name));
+    let link;
+    if (f.type === "league") {
+      link = el("button", "league-link");
+      link.type = "button";
+      link.dataset.leagueId = String(f.id);
+      link.setAttribute("aria-label", `Ver tabela e jogos de ${f.name}`);
+      link.append(el("span", "league-name", `Liga · ${f.name}`));
+    } else {
+      const known = index.get(String(f.id))?.team || { id: f.id, name: f.name };
+      link = teamLink(known, "crest-sm", "team-cell-name");
+      link.querySelector(".team-cell-name").textContent = `Time · ${f.name}`;
+    }
+    item.append(link, favButton(f.type, f.id, f.name));
     box.append(item);
   });
 }
@@ -411,7 +871,13 @@ function renderHistory() {
     box.append(item);
   });
 }
-function renderAll() { renderMatches(); renderStandings(); renderFavorites(); renderHistory(); }
+function renderAll() {
+  renderMatches();
+  renderFavorites();
+  renderHistory();
+  renderSearchResults();
+  if (state.route.name !== "home") renderDetail({ focus: false });
+}
 
 /* ---------- modal genérico ---------- */
 let lastFocus = null;
@@ -458,11 +924,18 @@ function compareRow(label, homeVal, awayVal) {
 function openMatch(m) {
   pushHistory("jogo", `${m.home.name} × ${m.away.name}`);
   openModal((c) => {
-    c.append(el("p", "muted", `${m.league} · ${fmtDate(m.date)} · ${statusLabel[m.status] || m.status}${m.venue ? " · " + m.venue : ""}`));
+    const meta = el("p", "muted");
+    const leagueBtn = el("button", "inline-link", m.league);
+    leagueBtn.type = "button";
+    leagueBtn.dataset.leagueId = String(m.leagueId);
+    leagueBtn.setAttribute("aria-label", `Ver tabela e jogos de ${m.league}`);
+    meta.append(leagueBtn, document.createTextNode(
+      ` · ${fmtDate(m.date)} · ${statusLabel[m.status] || m.status}${m.venue ? " · " + m.venue : ""}`));
+    c.append(meta);
     const h = el("h2", "modal-teams"); h.id = "modalTitle";
     const side = (team) => {
-      const d = el("span", "modal-team");
-      d.append(crest(team, "crest-lg"), el("span", "modal-team-name", team.name));
+      const d = teamLink(team, "crest-lg", "modal-team-name");
+      d.classList.add("modal-team");
       return d;
     };
     h.append(side(m.home), el("span", "vs", "×"), side(m.away));
@@ -491,8 +964,22 @@ function openMatch(m) {
        [`${m.home.name} — V/E/D`, `${m.homeStats.wins}/${m.homeStats.draws}/${m.homeStats.losses}`],
        [`${m.away.name} — V/E/D`, `${m.awayStats.wins}/${m.awayStats.draws}/${m.awayStats.losses}`]
       ].forEach(([label, value, form]) => {
-        const d = el("div"); d.append(el("span", null, label));
-        if (form) d.append(formEl(form)); else d.append(el("strong", null, value));
+        const d = el("div"); d.append(el("span", "kv-label", label));
+        if (form) d.append(formEl(form, label.replace(/ — forma$/, "")));
+        else d.append(el("strong", null, value));
+        kv.append(d);
+      });
+      c.append(kv);
+    } else if (m.homeStats || m.awayStats) {
+      // Fonte nova pode trazer estatísticas de um lado só: mostra o que
+      // existe, em linha, e diz o que falta — sem inventar o outro lado.
+      c.append(el("h3", null, "Forma recente"));
+      const kv = el("div", "kv");
+      [[m.home, m.homeStats], [m.away, m.awayStats]].forEach(([team, stats]) => {
+        const d = el("div");
+        d.append(el("span", "kv-label", `${team.name} — forma`));
+        if (stats && stats.form && stats.form.length) d.append(formEl(stats.form, team.name));
+        else d.append(el("strong", null, "sem dados na fonte"));
         kv.append(d);
       });
       c.append(kv);
@@ -694,7 +1181,7 @@ function renderSignup(c) {
     const st = el("div", "steps"); st.append(el("i", "on"), el("i", "on"), el("i")); c.append(st);
     const kv = el("div", "kv");
     [["Nome", name.input.value], ["E-mail", email.input.value]].forEach(([k, v]) => {
-      const d = el("div"); d.append(el("span", null, k), el("strong", null, v)); kv.append(d);
+      const d = el("div"); d.append(el("span", "kv-label", k), el("strong", null, v)); kv.append(d);
     });
     c.append(kv);
     const actions = el("div", "form-stack");
@@ -856,11 +1343,12 @@ function clearFilters() {
 let searchTimer;
 $("#searchInput").addEventListener("input", () => {
   renderMatches();
+  renderSearchResults();
   clearTimeout(searchTimer);
   const q = $("#searchInput").value.trim();
   if (q.length >= 3) searchTimer = setTimeout(() => pushHistory("busca", q), 900);
 });
-$("#leagueFilter").addEventListener("change", () => { renderMatches(); renderStandings(); });
+$("#leagueFilter").addEventListener("change", renderMatches);
 $("#dateFilter").addEventListener("change", (e) => {
   // Vazio = todas as datas; fora da janela da barra também funciona.
   selectDate(e.target.value || null, { center: true });
@@ -878,6 +1366,36 @@ $("#clearHistory").addEventListener("click", () => {
   if (state.supabase && state.user) state.supabase.from("history").delete().eq("user_id", state.user.id);
 });
 
+/* ---------- atribuição das fontes no rodapé ---------- */
+function renderAttribution() {
+  const box = $("#sourceAttribution");
+  if (!box) return;
+  box.replaceChildren();
+  const items = [];
+  if (state.sourceLabel) items.push(state.sourceLabel);
+  (Array.isArray(state.attributions) ? state.attributions : []).forEach((a) => {
+    if (typeof a === "string" && a.trim()) items.push(a.trim());
+    else if (a && typeof a === "object") {
+      const label = a.label || a.name || a.text;
+      if (label) items.push({ label: String(label), url: a.url || a.href || null });
+    }
+  });
+  const seen = new Set();
+  items.forEach((item) => {
+    const label = typeof item === "string" ? item : item.label;
+    if (seen.has(label)) return;
+    seen.add(label);
+    if (box.childNodes.length) box.append(document.createTextNode(" · "));
+    if (typeof item === "object" && /^https:\/\//.test(item.url || "")) {
+      const a = el("a", null, label);
+      a.href = item.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      box.append(a);
+    } else box.append(document.createTextNode(label));
+  });
+}
+
 /* ---------- início ---------- */
 (async function init() {
   buildDateBar(true); // hoje selecionado e centralizado desde o carregamento
@@ -886,6 +1404,7 @@ $("#clearHistory").addEventListener("click", () => {
   catch { $("#sourceBanner").textContent = "Não foi possível carregar os dados agora. Recarregue a página."; return; }
   state.source = data.source || "demo";
   state.sourceLabel = data.sourceLabel || "";
+  state.attributions = data.attributions || data.attribution || [];
   state.leagues = data.leagues || [];
   state.matches = data.matches || [];
   state.standings = data.standings || {};
@@ -898,6 +1417,23 @@ $("#clearHistory").addEventListener("click", () => {
   });
   buildDateBar(true); // agora com a contagem de jogos de cada dia
   renderAll();
+  renderAttribution();
+  applyRoute(); // deep-link #liga/... ou #time/... abre direto na visão
   refreshUser();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    // updateViaCache "none": o navegador sempre busca o sw.js novo.
+    // Se um SW novo assume o controle de uma página já aberta (versão
+    // antiga no aparelho), recarrega uma vez para pegar HTML/assets
+    // novos — nunca durante retorno de login.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloading || location.hash.includes("=")) return;
+      reloading = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => reg.update())
+      .catch(() => {});
+  }
 })();

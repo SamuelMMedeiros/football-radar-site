@@ -15,18 +15,18 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<script src="/js/theme-init.js?v=20261220d"></script>
-<link rel="stylesheet" href="/css/styles.css?v=20261220d">
+<script src="/js/theme-init.js?v=20261220e"></script>
+<link rel="stylesheet" href="/css/styles.css?v=20261220e">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Football Radar","inLanguage":"pt-BR","description":"Estatísticas descritivas de futebol: ligas, jogos, tabela e histórico dos times."}</script>
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/" aria-label="Football Radar — início">
+  <a class="brand" href="#jogos" aria-label="Football Radar — início">
     <svg class="icon brand-icon" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7l3 2.2-1.1 3.5H10.1L9 9.2 12 7z" fill="currentColor"/><path d="M12 3v4M20.5 9.5L15 9.2M17.5 18.5L13.9 12.7M6.5 18.5l3.6-5.8M3.5 9.5L9 9.2" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>
     <span>Football <strong>Radar</strong></span>
   </a>
   <nav class="topnav" aria-label="Navegação principal">
-    <a href="#jogos">Jogos</a><a href="#tabela">Tabela</a><a href="#favoritos">Favoritos</a><a href="#historico">Histórico</a>
+    <a href="#jogos">Jogos</a><a href="#favoritos">Favoritos</a><a href="#historico">Histórico</a>
   </nav>
   <div class="top-actions">
     <button id="themeBtn" class="icon-btn" type="button" aria-label="Alternar tema claro e escuro">
@@ -37,6 +37,7 @@
 </header>
 
 <main>
+<div id="homeView">
   <section class="hero">
     <h1>Estatísticas de futebol, sem ruído.</h1>
     <p>Ligas, jogos, tabela, forma recente e confronto direto — só números do histórico, em cards rápidos de ler no celular.</p>
@@ -68,6 +69,7 @@
       <span id="dateBarNote" class="muted"></span>
     </div>
     <div id="dateBar" class="date-bar" role="group" aria-labelledby="dateBarLabel"></div>
+    <div id="searchResults" class="search-results" aria-live="polite" hidden></div>
   </section>
 
   <section id="jogos" aria-labelledby="jogosTitle">
@@ -77,15 +79,6 @@
       <p><strong>Nenhum jogo com esses filtros.</strong></p>
       <p class="muted">Limpe a busca ou escolha outra liga/data.</p>
     </div>
-  </section>
-
-  <section id="tabela" aria-labelledby="tabelaTitle">
-    <div class="section-head"><h2 id="tabelaTitle">Tabela</h2><span id="tableLeague" class="muted"></span></div>
-    <div class="table-wrap"><table id="standingsTable">
-      <thead><tr><th>#</th><th>Time</th><th>P</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>Forma</th><th><span class="sr-only">Favoritar</span></th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-    <p id="tableEmpty" class="muted" hidden>Sem tabela para esta liga na fonte atual.</p>
   </section>
 
   <section id="favoritos" aria-labelledby="favTitle">
@@ -98,10 +91,16 @@
       <button id="clearHistory" class="btn btn-small" type="button">Apagar histórico</button></div>
     <div id="historyList" class="list"></div>
   </section>
+</div>
+
+  <section id="detailView" hidden aria-label="Detalhe de liga ou time">
+    <div id="detailContent"></div>
+  </section>
 </main>
 
 <footer>
   <p>Football Radar — estatísticas descritivas do histórico dos times. Os números descrevem jogos passados; não são previsão de resultado.</p>
+  <p id="sourceAttribution" class="source-attribution"></p>
   <p><a href="/privacidade.html">Privacidade</a> · <a href="/termos.html">Termos de uso</a></p>
 </footer>
 
@@ -114,7 +113,7 @@
   </div>
 </div>
 
-<script src="/js/config.js?v=20261220d"></script>
-<script type="module" src="/js/app.js?v=20261220d"></script>
+<script src="/js/config.js?v=20261220e"></script>
+<script type="module" src="/js/app.js?v=20261220e"></script>
 </body>
 </html>
