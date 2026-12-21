@@ -199,13 +199,13 @@ function dedup(matches) {
 let fdQueue = Promise.resolve();
 let fdLastCall = 0;
 const FD_MIN_GAP_MS = 700;
-function fdFetch(path) {
+function fdFetch(path, timeout = 8000) {
   const run = async () => {
     const wait = fdLastCall + FD_MIN_GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
     fdLastCall = Date.now();
     return fetchJson(`https://api.football-data.org/v4${path}`,
-      { "X-Auth-Token": process.env.FOOTBALL_DATA_API_KEY }, 8000);
+      { "X-Auth-Token": process.env.FOOTBALL_DATA_API_KEY }, timeout);
   };
   const p = fdQueue.then(run, run);
   fdQueue = p.catch(() => {});
@@ -227,7 +227,16 @@ async function fdMatches(competitions) {
   let failedBlocks = 0;
   let partial = false;
   const deadline = Date.now() + 7000; // não estourar o timeout da função
-  for (let start = WINDOW_FROM; start <= WINDOW_TO; start += 10) {
+  // Ordem de prioridade: bloco que contém HOJE primeiro, depois futuros
+  // próximos, depois passados do mais recente ao mais antigo. Se o
+  // deadline/429 cortar a busca, o parcial perde histórico antigo —
+  // nunca os jogos de hoje/amanhã (incidente de 20/12: ordem antiga
+  // crescente + corte no deadline deixou hoje sem as ligas grandes).
+  const starts = [];
+  for (let s = WINDOW_FROM; s <= WINDOW_TO; s += 10) starts.push(s);
+  const rank = (s) => (s <= 0 && s + 9 >= 0) ? 0 : s > 0 ? s : 100 - s;
+  starts.sort((a, b) => rank(a) - rank(b));
+  for (const start of starts) {
     if (Date.now() > deadline) { partial = true; break; }
     const from = new Date(Date.now() + start * DAY);
     const to = new Date(Date.now() + Math.min(start + 9, WINDOW_TO) * DAY);
@@ -235,7 +244,7 @@ async function fdMatches(competitions) {
       `&dateFrom=${isoDay(from)}&dateTo=${isoDay(to)}`;
     let data;
     try {
-      data = await fdFetch(path);
+      data = await fdFetch(path, Math.max(1000, deadline - Date.now()));
     } catch (err) {
       // 429/timeout/5xx: espera (Retry-After quando houver, teto curto
       // para não estourar o tempo da função) e tenta SÓ este bloco uma
@@ -245,7 +254,7 @@ async function fdMatches(competitions) {
       if (err.status === 400 || err.status === 403) throw err;
       if (Date.now() > deadline) { partial = true; firstError = firstError || err; break; }
       await sleep(Math.min(err.retryAfterMs || 2000, 4000, Math.max(0, deadline - Date.now())));
-      try { data = await fdFetch(path); }
+      try { data = await fdFetch(path, Math.max(1000, deadline - Date.now())); }
       catch (err2) {
         if (err2.status === 400 || err2.status === 403) throw err2;
         firstError = firstError || err2;
