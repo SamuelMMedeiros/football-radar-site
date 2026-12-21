@@ -183,6 +183,77 @@ $("#themeBtn").addEventListener("click", () => {
   save("fr_theme", next);
   syncProfile({ theme: next });
 });
+/* ---------- tabela ao vivo (widget oficial do Sofascore) ----------
+   Embed oficial de tabela (standings), gratuito e com marca mantida.
+   Lazy de verdade: o iframe nasce sem src e só recebe a URL quando a
+   seção se aproxima da tela (IntersectionObserver) ou num clique num
+   chip. widgetTheme acompanha o tema do site (data-theme no <html>,
+   guardado em fr_theme); trocar o tema com o quadro já carregado
+   recarrega o embed no tema novo. URLs do configurador oficial,
+   conferidas em 20/12/2026; o id da temporada muda a cada temporada
+   (manutenção em docs/APIS.md). */
+const SOFASCORE_LEAGUES = {
+  "brasileirao": { label: "Brasileirão Série A", url: "https://widgets.sofascore.com/embed/tournament/83/season/87678/standings?widgetTitle=Campeonato+Brasileiro+S%C3%A9rie+A&showCompetitionLogo=true" },
+  "premier-league": { label: "Premier League", url: "https://widgets.sofascore.com/embed/tournament/1/season/96668/standings?widgetTitle=Premier+League&showCompetitionLogo=true" },
+  "la-liga": { label: "La Liga", url: "https://widgets.sofascore.com/en/embed/tournament/36/season/97268/standings/LaLiga%2026%2F27?widgetTitle=LaLiga%2026%2F27&showCompetitionLogo=true" },
+  "serie-a": { label: "Serie A", url: "https://widgets.sofascore.com/en/embed/tournament/33/season/95836/standings/Serie%20A%2026%2F27?widgetTitle=Serie%20A%2026%2F27&showCompetitionLogo=true" },
+  "champions": { label: "UEFA Champions League", url: "https://widgets.sofascore.com/embed/tournament/138314/season/96518/standings?widgetTitle=UEFA+Champions+League&showCompetitionLogo=true" }
+};
+// Padrão: Premier League (o Brasileirão 2026 já encerrou em 20/12).
+let sofaLeague = "premier-league";
+let sofaActivated = false;
+let sofaTimer = null;
+const sofaTheme = () => document.documentElement.dataset.theme === "light" ? "light" : "dark";
+function sofaLoad() {
+  const frame = $("#sofaFrame"), wrap = $("#sofaFrameWrap");
+  const placeholder = $("#sofaPlaceholder"), fallback = $("#sofaFallback");
+  if (!frame || !SOFASCORE_LEAGUES[sofaLeague]) return;
+  sofaActivated = true;
+  wrap.classList.remove("is-loaded");
+  fallback.classList.remove("is-alert");
+  placeholder.textContent = "Carregando a tabela ao vivo…";
+  frame.title = `Tabela ao vivo: ${SOFASCORE_LEAGUES[sofaLeague].label} — Sofascore`;
+  frame.src = `${SOFASCORE_LEAGUES[sofaLeague].url}&widgetTheme=${sofaTheme()}`;
+  clearTimeout(sofaTimer);
+  // Sem o evento load em ~10 s, destaca o caminho manual (sem esconder
+  // o quadro: ele pode aparecer depois e o destaque some no load).
+  sofaTimer = setTimeout(() => fallback.classList.add("is-alert"), 10000);
+}
+function initSofaWidget() {
+  const section = $("#ao-vivo"), frame = $("#sofaFrame");
+  if (!section || !frame) return;
+  frame.addEventListener("load", () => {
+    if (!sofaActivated || !(frame.src || "").includes("widgets.sofascore.com")) return;
+    clearTimeout(sofaTimer);
+    $("#sofaFrameWrap").classList.add("is-loaded");
+    $("#sofaFallback").classList.remove("is-alert");
+  });
+  document.querySelectorAll(".ao-vivo-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      sofaLeague = chip.dataset.sofaLeague;
+      document.querySelectorAll(".ao-vivo-chip").forEach((c) => {
+        const active = c === chip;
+        c.classList.toggle("is-active", active);
+        c.setAttribute("aria-pressed", String(active));
+      });
+      sofaLoad(); // clique é intenção clara: carrega/troca na hora
+    });
+  });
+  // Tema trocado (botão ou perfil sincronizado) com o quadro na tela:
+  // recarrega o embed no tema novo. Sem ativar, nada é pedido.
+  new MutationObserver(() => { if (sofaActivated) sofaLoad(); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { io.disconnect(); sofaLoad(); }
+    }, { rootMargin: "200px 0px" });
+    io.observe(section);
+  } else {
+    sofaLoad(); // navegador sem IntersectionObserver: carrega direto
+  }
+}
+initSofaWidget();
+
 
 /* ---------- dados ---------- */
 async function loadData() {
@@ -964,7 +1035,7 @@ function applyRoute() {
   renderDetail({ focus: false });
   if (wasDetail && (hash === "#jogos" || hash === "" || hash === "#")) {
     $("#jogos")?.scrollIntoView();
-  } else if (["#favoritos", "#historico", "#jogos"].includes(hash)) {
+  } else if (["#favoritos", "#historico", "#jogos", "#ao-vivo"].includes(hash)) {
     document.querySelector(hash)?.scrollIntoView();
   }
 }
@@ -1115,9 +1186,17 @@ function openMatch(m) {
       d.classList.add("modal-team");
       return d;
     };
-    h.append(side(m.home), el("span", "vs", "×"), side(m.away));
+    // Centro em destaque: placar grande entre os times; sem placar
+    // (jogo futuro), horário grande com a data logo abaixo.
+    const center = el("span", "modal-score");
+    if (hasScore(m)) {
+      center.textContent = `${m.score.home} – ${m.score.away}`;
+    } else {
+      center.append(el("span", "modal-score-main", fmtTime(m.date)),
+        el("span", "modal-score-sub", dayMonth(localDayKey(m.date))));
+    }
+    h.append(side(m.home), center, side(m.away));
     c.append(h);
-    if (hasScore(m)) c.append(el("p", null, `Placar: ${m.score.home} × ${m.score.away}`));
     const favs = el("div", "card-stats");
     favs.append(favButton("team", m.home.id, m.home.name), el("span", null, m.home.name),
       favButton("team", m.away.id, m.away.name), el("span", null, m.away.name),
@@ -1496,7 +1575,9 @@ function syncDateUI() {
   const active = state.view === "favorites" ? "favorites"
     : !state.selectedDate ? "all"
     : state.selectedDate === todayKey() ? "today" : null;
-  document.querySelectorAll(".chip").forEach((ch) => {
+  // Só os chips de filtro (data-view): os chips da tabela ao vivo
+  // (.ao-vivo-chip, sem data-view) têm estado próprio.
+  document.querySelectorAll(".chip[data-view]").forEach((ch) => {
     ch.classList.toggle("is-active", ch.dataset.view === active);
     ch.setAttribute("aria-pressed", String(ch.dataset.view === active));
   });
@@ -1534,7 +1615,7 @@ $("#dateFilter").addEventListener("change", (e) => {
 });
 $("#statusFilter").addEventListener("change", renderMatches);
 $("#clearFilters").addEventListener("click", clearFilters);
-document.querySelectorAll(".chip").forEach((ch) =>
+document.querySelectorAll(".chip[data-view]").forEach((ch) =>
   ch.addEventListener("click", () => {
     if (ch.dataset.view === "all") selectDate(null);
     else if (ch.dataset.view === "today") selectDate(todayKey(), { center: true });

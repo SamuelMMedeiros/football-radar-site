@@ -239,11 +239,40 @@ então o Radar linka a home oficial da PL.
 oficialmente que não pode compartilhar dados via API (acordos com
 fornecedores) e os termos do LiveScore restringem uso a fins privados
 sem licença. Alternativas verificadas em 20/12/2026:
-- **Widget oficial do Sofascore** (corporate.sofascore.com/widgets):
-  gratuito, iframe de fixtures/tabela com atualização ao vivo, sem
-  cadastro mencionado. Desenho possível: seção "Ao vivo agora" com o
-  widget, mantendo marca/links — aguardando aprovação do Samuel, não
-  integrado. Evitar o widget Power rankings (baseado também em odds).
+- **Widget oficial do Sofascore — INTEGRADO em 20/12/2026** (aprovação
+  do Samuel), na seção "Ao vivo agora" da home. Termos verificados na
+  página oficial (corporate.sofascore.com/widgets): "Using widgets is
+  completely free and without any limitations", uso em site público
+  incentivado, incorporação por iframe copiado do configurador oficial
+  e marca/logo mantidos. Usamos o widget de **tabela (standings)**,
+  que a página oficial diz refletir os resultados ao vivo
+  imediatamente — e não o de fixtures, que exige `eventIds` fixos e
+  envelhece a cada rodada. O widget Power Rankings é baseado em odds
+  e segue **proibido** aqui. Ligas e ids do configurador (URLs
+  conferidas com HTTP 200 em 20/12/2026, em `SOFASCORE_LEAGUES` no
+  `src/js/app.js`):
+
+  | Liga | tournament | season |
+  |---|---|---|
+  | Brasileirão Série A | 83 | 87678 |
+  | Premier League (padrão; Brasileirão 2026 já encerrado) | 1 | 96668 |
+  | La Liga | 36 | 97268 |
+  | Serie A (Itália) | 33 | 95836 |
+  | UEFA Champions League | 138314 | 96518 |
+
+  Implementação: iframe sem `src` inicial, carregado só quando a seção
+  se aproxima da tela (`IntersectionObserver`) ou num clique num chip
+  de liga; `widgetTheme` (parâmetro oficial light/dark) acompanha o
+  tema do site e troca junto; atribuição "Tabela ao vivo fornecida
+  por Sofascore" e link manual sempre visíveis, com destaque se o
+  quadro não carregar em ~10 s. CSP ganhou só
+  `frame-src https://widgets.sofascore.com`. Privacidade/termos
+  avisam do terceiro (IP/cookies só após rolar até a seção).
+  **Manutenção:** o `season` id muda a cada temporada — a cada virada,
+  gerar as URLs novas no configurador oficial
+  (corporate.sofascore.com/widgets), conferir HTTP 200, trocar em
+  `SOFASCORE_LEAGUES`, subir a versão dos assets/cache do SW e rodar
+  `npm test` (o validador trava host, lazy, CSP e atribuição).
 - **Highlightly**: free 100 req/dia com live (~1/min); Pro US$ 9,49/mês.
 - **football-data.org**: live nas 12 competições por € 12/mês.
 - **API-Football**: free só temporadas passadas (sem live atual);

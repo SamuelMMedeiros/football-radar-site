@@ -225,7 +225,7 @@ footer a{display:inline-block;padding:12px 6px}
 .modal-teams{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
 .modal-team{display:flex;align-items:center;gap:8px;min-width:0}
 .modal-team:last-child{flex-direction:row-reverse;text-align:right}
-.modal-team-name{flex:0 1 auto;min-width:0;font-size:.98rem;overflow-wrap:anywhere}
+.modal-team-name{flex:0 1 auto;min-width:0;font-size:.98rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .modal .crest-lg{width:44px;height:44px;border-radius:12px}
 .compare{margin:14px 0}
 .compare-row{margin:10px 0}
@@ -398,3 +398,34 @@ td.team-cell .team-link{gap:9px;padding:0}
 .official-links-compact{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;
   margin:16px 0 0;padding-top:12px;border-top:1px solid var(--border);font-size:.9rem}
 .official-links-compact .official-link{border:none;background:none;padding:8px 4px;color:var(--accent)}
+
+/* ---------- tabela ao vivo (widget oficial do Sofascore) ----------
+   Quadro com altura reservada fixa: o placeholder ocupa o mesmo
+   espaço do iframe, então carregar não desloca a página (sem CLS).
+   Largura fluida até 768px; em 320-430px não há rolagem lateral. */
+.ao-vivo-intro{color:var(--muted);margin:0;max-width:640px}
+.ao-vivo-chips{margin:12px 0}
+.sofa-frame-wrap{position:relative;width:100%;max-width:768px;height:560px;margin:0 auto;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.sofa-placeholder{position:absolute;inset:0;z-index:1;pointer-events:none;display:flex;align-items:center;justify-content:center;
+  margin:0;padding:16px;text-align:center;color:var(--muted)}
+.sofa-frame-wrap.is-loaded .sofa-placeholder{display:none}
+.sofa-frame{position:relative;display:block;width:100%;max-width:768px;height:560px;border:0;background:transparent}
+.sofa-attribution,.sofa-fallback{max-width:768px;margin:10px auto 0;font-size:.92rem;
+  color:var(--muted);overflow-wrap:break-word}
+.sofa-attribution a,.sofa-fallback a{display:inline-block;padding:12px 2px;margin:-12px 0;font-weight:700}
+.sofa-fallback.is-alert{background:var(--surface);border:1px solid var(--warn);
+  border-left:4px solid var(--warn);border-radius:10px;padding:10px 14px;color:var(--text)}
+
+/* Placar/horário grande no centro do modal, entre mandante e
+   visitante. A grade é minmax(0,1fr) auto minmax(0,1fr): o centro
+   nunca encolhe nem é empurrado; quem cede é o nome do time, que
+   trunca com reticências. A área clicável continua escudo+nome
+   (fit-content, teto de 100% da coluna). Conta em 320px: modal com
+   288px úteis - 16px de gaps - ~76px do placar (fonte ~29px) =
+   ~98px por lado; escudo 44 + gap 8 deixam ~46px de nome. */
+.modal-score{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  flex:none;min-width:0;text-align:center;white-space:nowrap;
+  font-size:clamp(1.8rem,9vw,2.4rem);font-weight:800;line-height:1.05;letter-spacing:.01em}
+.modal-score-main{display:block}
+.modal-score-sub{display:block;font-size:.85rem;font-weight:700;color:var(--muted);line-height:1.3}

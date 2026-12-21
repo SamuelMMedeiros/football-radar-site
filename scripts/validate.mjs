@@ -86,13 +86,13 @@ ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" t
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
 // 11. Assets versionados (cache-busting) e cache do service worker
-const ASSET_V = "20261220f";
+const ASSET_V = "20261220g";
 for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
   const text = read(f);
-  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0261220f\b)/.test(text),
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0261220g\b)/.test(text),
     `assets em ?v=${ASSET_V}: ${f}`);
 }
-ok(read("src/sw.js").includes('"football-radar-v6"'), "cache do SW em football-radar-v6");
+ok(read("src/sw.js").includes('"football-radar-v7"'), "cache do SW em football-radar-v7");
 
 // 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
 ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
@@ -213,6 +213,89 @@ ok(appJs.includes('a.target = "_blank"') && appJs.includes('a.rel = "noopener no
   "links oficiais em nova aba, seguros e anunciados");
 ok(css.includes(".official-link{display:inline-flex;align-items:center;min-height:44px"),
   "link oficial com alvo de toque >= 44px");
+
+
+// 17. Widget oficial do Sofascore: só standings, lazy, CSP mínima
+const privacyHtml = read("src/privacidade.html"), termsHtml = read("src/termos.html");
+const embedUrls = [...appJs.matchAll(/https:\/\/widgets\.sofascore\.com\/[^"\s]+/g)].map((m) => m[0]);
+ok(embedUrls.length === 5 && embedUrls.every((u) => u.includes("/standings")),
+  `Sofascore: 5 embeds de tabela no host oficial (${embedUrls.length})`);
+const sofaHosts = [...(appJs + indexHtml).matchAll(/https:\/\/([a-z0-9.-]*sofascore\.com)/g)].map((m) => m[1]);
+ok(sofaHosts.length > 0 && sofaHosts.every((h) => h === "widgets.sofascore.com" || h === "www.sofascore.com"),
+  "Sofascore: nenhum host fora de widgets/www");
+ok(!/power[- ]?rankings/i.test(allText) && !embedUrls.some((u) => u.includes("fixtures")),
+  "Sofascore: sem Power Rankings e sem widget de fixtures");
+const iJogos = indexHtml.indexOf('id="jogos"'), iVivo = indexHtml.indexOf('id="ao-vivo"'),
+      iFav = indexHtml.indexOf('id="favoritos"');
+ok(iJogos >= 0 && iJogos < iVivo && iVivo < iFav, "seção Ao vivo entre Jogos e Favoritos");
+const chipOrder = [...indexHtml.matchAll(/data-sofa-league="([^"]+)"/g)].map((m) => m[1]);
+ok(JSON.stringify(chipOrder) === JSON.stringify(
+  ["brasileirao", "premier-league", "la-liga", "serie-a", "champions"]),
+  "chips do Sofascore na ordem combinada");
+ok(indexHtml.includes('data-sofa-league="premier-league" type="button" aria-pressed="true"'),
+  "Premier League é o padrão selecionado");
+const sofaIframe = indexHtml.match(/<iframe[^>]*id="sofaFrame"[^>]*>/)?.[0] || "";
+ok(sofaIframe && !/\ssrc=/.test(sofaIframe) && sofaIframe.includes('loading="lazy"') &&
+   sofaIframe.includes('referrerpolicy="strict-origin-when-cross-origin"') &&
+   /title="[^"]*Sofascore"/.test(sofaIframe),
+  "iframe do Sofascore sem src inicial, lazy, referrerpolicy e título");
+ok(appJs.includes("IntersectionObserver") && appJs.includes('rootMargin: "200px 0px"') &&
+   appJs.includes("&widgetTheme=${sofaTheme()}") &&
+   appJs.includes("MutationObserver") && appJs.includes('attributeFilter: ["data-theme"]'),
+  "Sofascore: lazy por IntersectionObserver e tema acompanhando o site");
+ok(appJs.includes("setTimeout(() => fallback.classList.add(\"is-alert\"), 10000)"),
+  "Sofascore: fallback em destaque se não carregar em 10 s");
+ok(toml.includes("frame-src https://widgets.sofascore.com;") &&
+   (toml.match(/frame-src/g) || []).length === 1 &&
+   toml.includes("frame-ancestors 'none'"),
+  "CSP: frame-src só do host do widget, frame-ancestors mantido");
+ok(indexHtml.includes("Tabela ao vivo fornecida por") &&
+   indexHtml.includes('href="https://www.sofascore.com"') &&
+   indexHtml.includes("Se a tabela não aparecer") &&
+   indexHtml.includes("abra no Sofascore ↗"),
+  "atribuição e fallback do Sofascore sempre visíveis");
+ok(privacyHtml.includes("Sofascore") && privacyHtml.includes("cookies") &&
+   privacyHtml.includes("https://www.sofascore.com/privacy-policy"),
+  "privacidade avisa do widget de terceiro e dos cookies");
+ok(termsHtml.includes("conteúdo de terceiro") && termsHtml.includes("Sofascore"),
+  "termos: tabela ao vivo é conteúdo de terceiro");
+ok(css.includes(".sofa-frame{position:relative;display:block;width:100%;max-width:768px;height:560px;border:0") &&
+   css.includes(".sofa-frame-wrap{position:relative;width:100%;max-width:768px;height:560px"),
+  "quadro do Sofascore fluido até 768px, altura reservada de 560px");
+ok(appJs.includes('"#ao-vivo"') && indexHtml.includes('<a href="#ao-vivo">Ao vivo</a>'),
+  "âncora #ao-vivo reconhecida e link na topnav");
+// Chips do widget dividem a classe .chip com os filtros: os seletores
+// dos filtros precisam ser escopados por data-view, senão clicar numa
+// liga do widget joga a lista para "favoritos" e syncDateUI apaga o
+// chip ativo do widget (QA 20/12/2026).
+ok(!appJs.includes('querySelectorAll(".chip")') &&
+   (appJs.match(/querySelectorAll\("\.chip\[data-view\]"\)/g) || []).length === 2,
+  "chips do Sofascore não colidem com os chips de filtro");
+
+// 18. Modal: placar/horário grande no centro, sem linha pequena
+ok(!appJs.includes("Placar:") && appJs.includes('el("span", "modal-score")') &&
+   appJs.includes("${m.score.home} – ${m.score.away}"),
+  "modal sem linha pequena de placar; placar grande no centro");
+ok(appJs.includes('el("span", "modal-score-main", fmtTime(m.date))') &&
+   appJs.includes('el("span", "modal-score-sub", dayMonth(localDayKey(m.date)))'),
+  "jogo sem placar: horário grande + data no centro do modal");
+ok(css.includes(".modal-score{display:flex;flex-direction:column;align-items:center;justify-content:center;") &&
+   css.includes("font-size:clamp(1.8rem,9vw,2.4rem)") &&
+   css.includes(".modal-teams{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)"),
+  "centro do modal em destaque e nunca empurrado (grade minmax/auto)");
+ok(css.includes(".modal-team-name{flex:0 1 auto;min-width:0;font-size:.98rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"),
+  "nome do time no modal trunca com reticências");
+// Aritmética conservadora: placar "0 – 3" ~2,7em e horário "21:00"
+// ~2,9em na fonte do centro; sobra por lado = (útil - gaps - centro)/2;
+// nome = lado - escudo 44 - gap 8. Precisa sobrar nome legível.
+for (const w of [320, 360, 390, 430]) {
+  const font = Math.min(Math.max(28.8, 0.09 * w), 38.4);
+  const usable = w - 32; // padding lateral do modal (16+16)
+  const nameScore = (usable - 16 - 2.7 * font) / 2 - 52;
+  const nameTime = (usable - 16 - 2.9 * font) / 2 - 52;
+  ok(nameScore >= 36 && nameTime >= 36,
+    `modal em ${w}px: nome trunca sem empurrar o centro (placar ~${Math.round(nameScore)}px, horário ~${Math.round(nameTime)}px de nome)`);
+}
 
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);

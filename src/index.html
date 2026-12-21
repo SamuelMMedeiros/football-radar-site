@@ -15,8 +15,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<script src="/js/theme-init.js?v=20261220f"></script>
-<link rel="stylesheet" href="/css/styles.css?v=20261220f">
+<script src="/js/theme-init.js?v=20261220g"></script>
+<link rel="stylesheet" href="/css/styles.css?v=20261220g">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Football Radar","inLanguage":"pt-BR","description":"Estatísticas descritivas de futebol: ligas, jogos, tabela e histórico dos times."}</script>
 </head>
 <body>
@@ -26,7 +26,7 @@
     <span>Football <strong>Radar</strong></span>
   </a>
   <nav class="topnav" aria-label="Navegação principal">
-    <a href="#jogos">Jogos</a><a href="#favoritos">Favoritos</a><a href="#historico">Histórico</a>
+    <a href="#jogos">Jogos</a><a href="#ao-vivo">Ao vivo</a><a href="#favoritos">Favoritos</a><a href="#historico">Histórico</a>
   </nav>
   <div class="top-actions">
     <button id="themeBtn" class="icon-btn" type="button" aria-label="Alternar tema claro e escuro">
@@ -81,6 +81,24 @@
     </div>
   </section>
 
+  <section id="ao-vivo" aria-labelledby="aoVivoTitle">
+    <div class="section-head"><h2 id="aoVivoTitle" tabindex="-1">Ao vivo agora</h2></div>
+    <p class="ao-vivo-intro">Tabela da liga atualizada ao vivo pelo Sofascore durante os jogos. Escolha a liga:</p>
+    <div class="chips ao-vivo-chips" role="group" aria-label="Liga da tabela ao vivo">
+      <button class="chip ao-vivo-chip" data-sofa-league="brasileirao" type="button" aria-pressed="false">Brasileirão</button>
+      <button class="chip ao-vivo-chip is-active" data-sofa-league="premier-league" type="button" aria-pressed="true">Premier League</button>
+      <button class="chip ao-vivo-chip" data-sofa-league="la-liga" type="button" aria-pressed="false">La Liga</button>
+      <button class="chip ao-vivo-chip" data-sofa-league="serie-a" type="button" aria-pressed="false">Serie A</button>
+      <button class="chip ao-vivo-chip" data-sofa-league="champions" type="button" aria-pressed="false">Champions</button>
+    </div>
+    <div class="sofa-frame-wrap" id="sofaFrameWrap">
+      <p class="sofa-placeholder" id="sofaPlaceholder">A tabela ao vivo carrega quando esta seção aparece na tela.</p>
+      <iframe id="sofaFrame" class="sofa-frame" title="Tabela ao vivo da Premier League — Sofascore" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    </div>
+    <p class="sofa-attribution">Tabela ao vivo fornecida por <a href="https://www.sofascore.com" target="_blank" rel="noopener noreferrer">Sofascore</a>.</p>
+    <p class="sofa-fallback" id="sofaFallback">Se a tabela não aparecer, <a href="https://www.sofascore.com" target="_blank" rel="noopener noreferrer">abra no Sofascore ↗</a></p>
+  </section>
+
   <section id="favoritos" aria-labelledby="favTitle">
     <div class="section-head"><h2 id="favTitle" tabindex="-1">Favoritos</h2></div>
     <div id="favList" class="list"></div>
@@ -113,7 +131,7 @@
   </div>
 </div>
 
-<script src="/js/config.js?v=20261220f"></script>
-<script type="module" src="/js/app.js?v=20261220f"></script>
+<script src="/js/config.js?v=20261220g"></script>
+<script type="module" src="/js/app.js?v=20261220g"></script>
 </body>
 </html>
