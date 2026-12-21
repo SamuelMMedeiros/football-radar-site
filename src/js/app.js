@@ -11,6 +11,131 @@ const state = {
   history: load("fr_history", [])            // [{kind:'busca'|'jogo', label, at}]
 };
 
+/* ---------- as 10 principais ligas/torneios (garantia do front) ----------
+   Lista fixa de Samuel, na ordem de exibição. Os ids casam com os
+   leagueId que a função já usa (códigos da football-data.org). As 10
+   existem no filtro e na busca mesmo quando a fonte não as traz no
+   payload nem há jogo no dia/janela, sempre com este nome. "aliases"
+   só ajuda a busca a achar a liga pelo nome que a fonte usa. */
+const TOP_LEAGUES = [
+  { id: "BSA", name: "Brasileirão Série A", aliases: "campeonato brasileiro serie a" },
+  { id: "PL", name: "Premier League", aliases: "ingles inglaterra" },
+  { id: "PD", name: "La Liga", aliases: "primera division espanhol espanha" },
+  { id: "BL1", name: "Bundesliga", aliases: "alemao alemanha" },
+  { id: "SA", name: "Serie A (Itália)", aliases: "italiano italia" },
+  { id: "FL1", name: "Ligue 1", aliases: "frances franca" },
+  { id: "CL", name: "UEFA Champions League", aliases: "champions liga dos campeoes" },
+  { id: "CLI", name: "Copa Libertadores", aliases: "libertadores america do sul conmebol" },
+  { id: "WC", name: "Copa do Mundo", aliases: "mundial fifa selecoes" },
+  { id: "EC", name: "Euro", aliases: "eurocopa europeu selecoes" }
+];
+const topLeague = (id) => TOP_LEAGUES.find((l) => l.id === String(id)) || null;
+/* ---------- links oficiais (só link, sem copiar conteúdo) ----------
+   Mapa versionado leagueId -> [[rótulo, URL], ...] para páginas
+   públicas oficiais de tabela/artilharia/estatísticas (ou a home
+   oficial quando é a página estável/permitida — Premier League:
+   os termos só permitem link para a home, sem deep-link).
+   URLs conferidas em 2026-12-20 (HTTP 200; UEFA bloqueia o curl
+   desta VM e foi conferida por leitura da página). Domínios só da
+   allowlist oficial travada em scripts/validate.mjs. OLDB-uel{ano}
+   e OLDB-uecl{ano} caem nas chaves OLDB-uel/OLDB-uecl. */
+const OFFICIAL_LINKS = {
+  BSA: [["Brasileirão Série A — tabela oficial (CBF) ↗", "https://www.cbf.com.br/futebol-brasileiro/tabelas/campeonato-brasileiro/serie-a"]],
+  PL: [["Premier League — site oficial ↗", "https://www.premierleague.com"]],
+  PD: [["La Liga — artilharia oficial ↗", "https://www.laliga.com/en-GB/stats/laliga-easports/scorers"],
+       ["La Liga — tabela oficial ↗", "https://www.laliga.com/en-GB/laliga-easports/standing"]],
+  BL1: [["Bundesliga — estatísticas oficiais ↗", "https://www.bundesliga.com/en/bundesliga/stats"],
+        ["Bundesliga — tabela oficial ↗", "https://www.bundesliga.com/en/bundesliga/table"]],
+  SA: [["Serie A (Itália) — tabela oficial ↗", "https://en.legaseriea.it/serie-a/standings"]],
+  FL1: [["Ligue 1 — artilharia oficial ↗", "https://ligue1.com/en/competitions/ligue1mcdonalds/standings?ranking=scorers"],
+        ["Ligue 1 — tabela oficial ↗", "https://ligue1.com/en/competitions/ligue1mcdonalds/standings"]],
+  CL: [["Champions League — estatísticas oficiais (UEFA) ↗", "https://www.uefa.com/uefachampionsleague/statistics/"],
+       ["Champions League — artilharia oficial (UEFA) ↗", "https://www.uefa.com/uefachampionsleague/top-scorer"]],
+  CLI: [["Copa Libertadores — site oficial (CONMEBOL) ↗", "https://gol.conmebol.com/libertadores/pt-br"]],
+  WC: [["Copa do Mundo — estatísticas oficiais (FIFA) ↗", "https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/statistics/player-statistics?group=gcp_top_scorer"]],
+  EC: [["Euro — estatísticas históricas oficiais (UEFA) ↗", "https://www.uefa.com/uefaeuro/history/rankings"]],
+  DED: [["Eredivisie — tabela oficial ↗", "https://eredivisie.nl/competitie/stand"]],
+  PPL: [["Primeira Liga — site oficial (Liga Portugal) ↗", "https://www.ligaportugal.pt/"]],
+  ELC: [["Championship — tabela oficial (EFL) ↗", "https://www.efl.com/competitions/sky-bet-championship/league-table/"]],
+  "OLDB-bl2": [["2. Bundesliga — tabela oficial ↗", "https://www.bundesliga.com/en/2bundesliga/table"],
+               ["2. Bundesliga — estatísticas oficiais ↗", "https://www.bundesliga.com/en/2bundesliga/stats"]],
+  "OLDB-bl3": [["3. Liga — site oficial (DFB) ↗", "https://www.dfb.de/3-liga/"]],
+  "OLDB-dfb": [["DFB-Pokal — site oficial (DFB) ↗", "https://www.dfb.de/dfb-pokal/"]],
+  "OLDB-ffb1": [["Frauen-Bundesliga — tabela oficial (DFB) ↗", "https://datencenter.dfb.de/datencenter/14/current/fair-play"]],
+  "OLDB-WCL": [["Champions League Feminina — site oficial (UEFA) ↗", "https://www.uefa.com/womenschampionsleague/"]],
+  "OLDB-uel": [["Europa League — estatísticas oficiais (UEFA) ↗", "https://www.uefa.com/uefaeuropaleague/statistics/"]],
+  "OLDB-uecl": [["Conference League — estatísticas oficiais (UEFA) ↗", "https://www.uefa.com/uefaconferenceleague/statistics/"]],
+  "FC-brazil2": [["Brasileirão Série B — tabela oficial (CBF) ↗", "https://www.cbf.com.br/futebol-brasileiro/tabelas/campeonato-brasileiro/serie-b"]],
+  "FC-usa1": [["MLS — tabela oficial ↗", "https://www.mlssoccer.com/standings/"],
+              ["MLS — estatísticas oficiais ↗", "https://www.mlssoccer.com/stats/"]],
+  "FC-eng1": [["League One — tabela oficial (EFL) ↗", "https://www.efl.com/competitions/sky-bet-league-one/league-table/"]],
+  "FC-spain2": [["LaLiga 2 — tabela oficial ↗", "https://www.laliga.com/en-GB/laliga-hypermotion/standing"]],
+  "FC-italy2": [["Serie B (Itália) — tabela oficial ↗", "https://www.legab.it/seriebkt/classifica"]],
+  "FC-france2": [["Ligue 2 — tabela oficial ↗", "https://ligue1.com/en/competitions/ligue2bkt/standings"]],
+  "FC-turkey1": [["Super Lig (Turquia) — tabela oficial (TFF) ↗", "https://www.tff.org/Default.aspx?pageID=198"]],
+  "FC-belgium1": [["Jupiler Pro League — site oficial ↗", "https://www.proleague.be/"]],
+  "FC-scot-premier": [["Premiership (Escócia) — página oficial (SPFL) ↗", "https://spfl.co.uk/league/premiership"]],
+  "FC-saudi1": [["Saudi Pro League — tabela oficial ↗", "https://www.spl.com.sa/en/standings"]],
+  "FC-portugal2": [["Liga Portugal 2 — site oficial (Liga Portugal) ↗", "https://www.ligaportugal.pt/"]],
+  "FC-japan1": [["J1 League — tabela oficial ↗", "https://www.jleague.jp/en/j1/standings/"]],
+  "FC-austria1": [["Bundesliga (Áustria) — tabela oficial ↗", "https://www.bundesliga.at/de/tabelle"]],
+  "FC-denmark1": [["Superliga (Dinamarca) — site oficial ↗", "https://superliga.dk/"]],
+  "SDB-4404": [["Brasileirão Série B — tabela oficial (CBF) ↗", "https://www.cbf.com.br/futebol-brasileiro/tabelas/campeonato-brasileiro/serie-b"]],
+  "SDB-4725": [["Copa do Brasil — tabela oficial (CBF) ↗", "https://www.cbf.com.br/futebol-brasileiro/tabelas/copa-do-brasil"]],
+  "SDB-4501": [["Copa Libertadores — site oficial (CONMEBOL) ↗", "https://gol.conmebol.com/libertadores/pt-br"]],
+  "SDB-4724": [["Copa Sudamericana — site oficial (CONMEBOL) ↗", "https://gol.conmebol.com/sudamericana/pt-br"]],
+  "SDB-4406": [["Campeonato Argentino — site oficial (Liga Profesional) ↗", "https://www.ligaprofesional.ar/"]],
+  "SDB-4346": [["MLS — tabela oficial ↗", "https://www.mlssoccer.com/standings/"],
+               ["MLS — estatísticas oficiais ↗", "https://www.mlssoccer.com/stats/"]]
+};
+function officialLinksFor(leagueId) {
+  const key = String(leagueId ?? "").replace(/^(OLDB-(?:uel|uecl))\d+$/, "$1");
+  return OFFICIAL_LINKS[key] || [];
+}
+function officialLinkAnchor([label, url]) {
+  const a = el("a", "official-link", label);
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.setAttribute("aria-label", label.replace(/ ↗$/, "") + " (abre em nova aba)");
+  return a;
+}
+/* Seção "Mais estatísticas no site oficial" (liga/time) ou, no modal,
+   uma linha discreta com os mesmos links. Sem link no mapa, nada. */
+function officialLinksSection(leagueId, compact = false) {
+  const links = officialLinksFor(leagueId);
+  if (!links.length) return null;
+  if (compact) {
+    const row = el("p", "official-links-compact");
+    row.append(el("span", "muted", "Mais estatísticas: "));
+    links.forEach((link) => row.append(officialLinkAnchor(link)));
+    return row;
+  }
+  const section = el("section", "detail-section official-links");
+  section.append(el("h3", null, "Mais estatísticas no site oficial"));
+  const box = el("div", "official-links-box");
+  links.forEach((link) => box.append(officialLinkAnchor(link)));
+  section.append(box, el("p", "muted",
+    "Links externos para as páginas oficiais da competição; abrem em nova aba."));
+  return section;
+}
+
+/* Catálogo completo: as 10 primeiro (nome canônico), depois as demais
+   ligas do payload e as que só aparecem nos jogos, sem duplicar. */
+function leagueCatalog() {
+  const catalog = TOP_LEAGUES.map((l) => ({ ...l }));
+  const seen = new Set(catalog.map((l) => l.id));
+  const add = (id, name) => {
+    const key = String(id ?? "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    catalog.push({ id: key, name: name || key, aliases: "" });
+  };
+  (state.leagues || []).forEach((l) => add(l.id, l.name));
+  (state.matches || []).forEach((m) => add(m.leagueId, m.league));
+  return catalog;
+}
+
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
   catch { return fallback; }
@@ -217,13 +342,14 @@ function matchFilters(m, { ignoreDate = false, ignoreFavorites = false } = {}) {
   const q = normalizeText($("#searchInput").value.trim());
   const league = $("#leagueFilter").value;
   const status = $("#statusFilter").value;
-  if (league && m.leagueId !== league) return false;
+  if (league && String(m.leagueId) !== league) return false;
   if (status && m.status !== status) return false;
   if (!ignoreDate && state.view !== "favorites" && state.selectedDate &&
       localDayKey(m.date) !== state.selectedDate) return false;
   if (!ignoreFavorites && state.view === "favorites" &&
       !isFav("team", m.home.id) && !isFav("team", m.away.id) && !isFav("league", m.leagueId)) return false;
-  if (q && !normalizeText(`${m.home.name} ${m.away.name} ${m.league}`).includes(q)) return false;
+  const top = topLeague(m.leagueId);
+  if (q && !normalizeText(`${m.home.name} ${m.away.name} ${m.league} ${top ? top.name + " " + top.aliases : ""}`).includes(q)) return false;
   return true;
 }
 function filteredMatches() {
@@ -298,21 +424,28 @@ function matchCard(m) {
   return card;
 }
 
-/* Agrupamento por liga: ordem estável da lista de ligas da fonte
-   (state.leagues); liga fora da lista vai para o fim, em ordem alfabética.
+/* Agrupamento por liga: as 10 principais primeiro, na ordem da lista
+   fixa; depois as demais na ordem estável da fonte (state.leagues);
+   liga fora das duas listas vai para o fim, em ordem alfabética.
    Jogos dentro do grupo por horário (filteredMatches já ordena). */
 function groupByLeague(list) {
+  const topOrder = new Map(TOP_LEAGUES.map((l, i) => [l.id, i]));
   const order = new Map(state.leagues.map((l, i) => [String(l.id), i]));
+  const rank = (id) => {
+    const key = String(id);
+    if (topOrder.has(key)) return topOrder.get(key);
+    return TOP_LEAGUES.length + (order.has(key) ? order.get(key) : Number.MAX_SAFE_INTEGER);
+  };
   const groups = new Map();
   list.forEach((m) => {
     const key = String(m.leagueId);
-    if (!groups.has(key)) groups.set(key, { id: m.leagueId, name: m.league, matches: [] });
+    if (!groups.has(key))
+      groups.set(key, { id: m.leagueId, name: topLeague(key)?.name || m.league, matches: [] });
     groups.get(key).matches.push(m);
   });
   return [...groups.values()].sort((a, b) => {
-    const oa = order.has(String(a.id)) ? order.get(String(a.id)) : Infinity;
-    const ob = order.has(String(b.id)) ? order.get(String(b.id)) : Infinity;
-    return oa !== ob ? oa - ob : a.name.localeCompare(b.name, "pt-BR");
+    const ra = rank(a.id), rb = rank(b.id);
+    return ra !== rb ? ra - rb : a.name.localeCompare(b.name, "pt-BR");
   });
 }
 
@@ -350,6 +483,15 @@ function renderMatches() {
 
 /* Estado vazio honesto: mantém a seleção e oferece atalho, sem trocar
    de dia sozinho. O próximo dia considera busca/liga/status atuais. */
+function nextMatchOfSelectedLeague() {
+  // Próximo jogo da liga selecionada depois do dia atual da tela,
+  // respeitando busca/status; null se a janela carregada não tem outro.
+  const from = state.selectedDate || todayKey();
+  return state.matches
+    .filter((m) => matchFilters(m, { ignoreDate: true, ignoreFavorites: true }) &&
+      localDayKey(m.date) > from)
+    .sort((a, b) => new Date(a.date) - new Date(b.date))[0] || null;
+}
 function nextDayWithGames() {
   const from = state.selectedDate || todayKey();
   const days = state.matches
@@ -376,7 +518,34 @@ function renderEmptyState(list) {
     });
     actions.append(b);
   };
-  if (state.view === "favorites") {
+  const selectedLeagueId = $("#leagueFilter").value;
+  const selectedLeague = selectedLeagueId
+    ? leagueCatalog().find((l) => l.id === selectedLeagueId) : null;
+  if (selectedLeague && state.view !== "favorites") {
+    // Liga selecionada (inclusive uma das 10) sem jogo no dia: diz isso
+    // com o nome dela, mantém a seleção e mostra o próximo jogo dela
+    // na janela carregada, quando houver, sem trocar de dia sozinho.
+    title.append(el("strong", null, state.selectedDate
+      ? `${selectedLeague.name}: sem jogos neste dia.`
+      : `${selectedLeague.name}: sem jogos com esses filtros na janela carregada.`));
+    const next = nextMatchOfSelectedLeague();
+    if (next) {
+      const nextDay = localDayKey(next.date);
+      hint.textContent =
+        `A seleção continua em ${selectedLeague.name}. Próximo jogo dela na janela: ` +
+        `${WEEKDAY_SHORT[parseDayKey(nextDay).getDay()]} ${dayMonth(nextDay)}, ` +
+        `${fmtTime(next.date)} — ${next.home.name} × ${next.away.name}.`;
+      addBtn(`Ir para ${dayMonth(nextDay)}`, () => selectDate(nextDay, { center: true }));
+    } else {
+      hint.textContent =
+        `A seleção continua em ${selectedLeague.name}. Nenhum próximo jogo dela ` +
+        "na janela carregada com os filtros atuais; ela volta a aparecer aqui " +
+        "assim que a fonte trouxer jogos dela.";
+    }
+    addBtn(state.selectedDate ? "Ver todas as ligas neste dia" : "Ver todas as ligas", () => {
+      $("#leagueFilter").value = ""; renderMatches();
+    }, !next);
+  } else if (state.view === "favorites") {
     title.append(el("strong", null, "Nenhum jogo de favoritos com esses filtros."));
     hint.textContent = "Favoritos mostram todas as datas; confira a busca, a liga e o status, ou favorite um time na estrela do card.";
     addBtn("Ver jogos de hoje", () => selectDate(todayKey(), { center: true }));
@@ -451,7 +620,7 @@ document.addEventListener("keydown", (e) => {
    além da tabela da liga quando ela ainda não veio. */
 const leagueById = (id) => state.leagues.find((l) => String(l.id) === String(id));
 function leagueName(id, fallback) {
-  return leagueById(id)?.name ||
+  return topLeague(id)?.name || leagueById(id)?.name ||
     state.matches.find((m) => String(m.leagueId) === String(id))?.league ||
     fallback || "Liga";
 }
@@ -567,7 +736,7 @@ function renderLeagueView(leagueId) {
   const matches = state.matches
     .filter((m) => String(m.leagueId) === String(leagueId))
     .sort((a, b) => new Date(a.date) - new Date(b.date));
-  const known = leagueById(leagueId);
+  const known = leagueById(leagueId) || topLeague(leagueId);
   if (!known && !matches.length) return notFoundView("Liga não encontrada");
   const name = leagueName(leagueId);
   const frag = document.createDocumentFragment();
@@ -578,6 +747,8 @@ function renderLeagueView(leagueId) {
     el("p", "detail-meta", `${matches.length} jogo(s) no recorte carregado · tabela e jogos da liga`),
     actions);
   frag.append(head, tableSection(leagueId, null, `Tabela — ${name}`));
+  const officialLeague = officialLinksSection(leagueId);
+  if (officialLeague) frag.append(officialLeague);
 
   const now = Date.now();
   const upcoming = matches.filter((m) => m.status === "live" || new Date(m.date).getTime() >= now - 3 * 3600e3);
@@ -593,7 +764,9 @@ function renderLeagueView(leagueId) {
   };
   gamesSection("Próximos jogos", upcoming);
   gamesSection("Jogos recentes", past);
-  if (!matches.length) frag.append(el("p", "muted", "Sem jogos desta liga no recorte carregado."));
+  if (!matches.length) frag.append(el("p", "muted",
+    `Sem jogos de ${name} no recorte carregado da fonte agora. ` +
+    "A liga continua no filtro e na busca; quando a fonte trouxer jogos dela, eles aparecem aqui."));
   return frag;
 }
 
@@ -742,6 +915,8 @@ function renderTeamView(teamId) {
   listSection("Próximos jogos", next, "Nenhum próximo jogo deste time no recorte carregado.");
 
   frag.append(tableSection(entry.leagueId, team.id, `Tabela — ${name}`));
+  const officialTeam = officialLinksSection(entry.leagueId);
+  if (officialTeam) frag.append(officialTeam);
   return frag;
 }
 
@@ -802,11 +977,13 @@ function renderSearchResults() {
   const box = $("#searchResults");
   const q = normalizeText($("#searchInput").value.trim());
   if (q.length < 2) { box.hidden = true; box.replaceChildren(); return; }
-  const leagues = new Map();
-  state.leagues.forEach((l) => leagues.set(String(l.id), l.name));
-  state.matches.forEach((m) => { if (!leagues.has(String(m.leagueId))) leagues.set(String(m.leagueId), m.league); });
-  const leagueHits = [...leagues.entries()]
-    .filter(([, name]) => normalizeText(name).includes(q)).slice(0, 4);
+  // Catálogo completo: as 10 principais aparecem na busca mesmo sem
+  // jogo no dia/janela e mesmo fora do payload, pelo nome canônico
+  // ou pelo nome que a fonte usa (aliases). Ordem: as 10 primeiro.
+  const leagueHits = leagueCatalog()
+    .filter((l) => normalizeText(`${l.name} ${l.aliases || ""}`).includes(q))
+    .slice(0, 6)
+    .map((l) => [l.id, l.name]);
   const teamHits = [...buildTeamIndex().values()]
     .filter((e) => normalizeText(e.team.name).includes(q) ||
       normalizeText(e.team.short || e.team.tla || "").includes(q))
@@ -816,7 +993,7 @@ function renderSearchResults() {
   box.hidden = false;
   box.append(el("p", "search-results-title", "Ir direto para:"));
   if (!leagueHits.length && !teamHits.length) {
-    box.append(el("p", "muted", "Nenhuma liga ou time com esse nome no recorte carregado."));
+    box.append(el("p", "muted", "Nenhuma liga ou time com esse nome. As 10 principais ligas estão sempre no filtro de ligas."));
     return;
   }
   const chips = el("div", "search-chips");
@@ -851,7 +1028,7 @@ function renderFavorites() {
       link.type = "button";
       link.dataset.leagueId = String(f.id);
       link.setAttribute("aria-label", `Ver tabela e jogos de ${f.name}`);
-      link.append(el("span", "league-name", `Liga · ${f.name}`));
+      link.append(el("span", "league-name", `Liga · ${leagueName(f.id, f.name)}`));
     } else {
       const known = index.get(String(f.id))?.team || { id: f.id, name: f.name };
       link = teamLink(known, "crest-sm", "team-cell-name");
@@ -925,10 +1102,10 @@ function openMatch(m) {
   pushHistory("jogo", `${m.home.name} × ${m.away.name}`);
   openModal((c) => {
     const meta = el("p", "muted");
-    const leagueBtn = el("button", "inline-link", m.league);
+    const leagueBtn = el("button", "inline-link", leagueName(m.leagueId, m.league));
     leagueBtn.type = "button";
     leagueBtn.dataset.leagueId = String(m.leagueId);
-    leagueBtn.setAttribute("aria-label", `Ver tabela e jogos de ${m.league}`);
+    leagueBtn.setAttribute("aria-label", `Ver tabela e jogos de ${leagueName(m.leagueId, m.league)}`);
     meta.append(leagueBtn, document.createTextNode(
       ` · ${fmtDate(m.date)} · ${statusLabel[m.status] || m.status}${m.venue ? " · " + m.venue : ""}`));
     c.append(meta);
@@ -1009,6 +1186,8 @@ function openMatch(m) {
     }
 
     if (m.summary) { c.append(el("h3", null, "Resumo estatístico")); c.append(el("p", null, m.summary)); }
+    const officialMatch = officialLinksSection(m.leagueId, true);
+    if (officialMatch) c.append(officialMatch);
   });
 }
 
@@ -1412,7 +1591,9 @@ function renderAttribution() {
   banner.textContent = state.sourceLabel || "Dados carregados.";
   banner.classList.toggle("ok", state.source !== "demo");
   const select = $("#leagueFilter");
-  state.leagues.forEach((l) => {
+  // As 10 principais sempre no filtro (mesmo sem jogo/payload), depois
+  // as demais ligas que a fonte trouxe.
+  leagueCatalog().forEach((l) => {
     const o = el("option", null, l.name); o.value = l.id; select.append(o);
   });
   buildDateBar(true); // agora com a contagem de jogos de cada dia

@@ -31,7 +31,7 @@
 const DAY = 864e5;
 const WINDOW_FROM = -45, WINDOW_TO = 14;
 const TTL_MS = 15 * 60 * 1000;
-const FC_TTL_MS = 2 * 3600 * 1000; // cota diária da fonte: subcache longo
+const FC_TTL_MS = 6 * 3600 * 1000; // fonte atualiza 1x/dia; 6h protege a cota de 200/dia
 
 const FD_FREE = ["BSA", "PL", "PD", "BL1", "SA", "FL1", "DED", "PPL", "ELC", "CL", "EC", "WC"];
 const FD_COMPETITIONS = (process.env.FOOTBALL_COMPETITIONS ||
@@ -40,6 +40,7 @@ const FD_COMPETITIONS = (process.env.FOOTBALL_COMPETITIONS ||
 const cache = new Map(); // chave -> {at, body}
 const inflight = new Map();
 let lastGood = null;
+const lastGoodBySource = new Map(); // fonte -> último resultado bom dela
 
 function json(status, body, cacheable = false) {
   return new Response(JSON.stringify(body), {
@@ -57,6 +58,12 @@ async function cached(key, producer, ttl = TTL_MS) {
   if (inflight.has(key)) return inflight.get(key);
   const promise = producer()
     .then((body) => { cache.set(key, { at: Date.now(), body }); return body; })
+    .catch((err) => {
+      // Nunca some o que já funcionou: com cópia anterior (mesmo vencida),
+      // serve a cópia em vez de propagar o erro.
+      if (hit) return hit.body;
+      throw err;
+    })
     .finally(() => inflight.delete(key));
   inflight.set(key, promise);
   return promise;
@@ -64,9 +71,16 @@ async function cached(key, producer, ttl = TTL_MS) {
 
 async function fetchJson(url, headers = {}, timeout = 9000) {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) {
+    const err = new Error(`HTTP ${r.status}`);
+    err.status = r.status;
+    const ra = Number(r.headers.get("retry-after"));
+    if (Number.isFinite(ra) && ra > 0) err.retryAfterMs = ra * 1000;
+    throw err;
+  }
   return r.json();
 }
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
 const isoDay = (d) => d.toISOString().slice(0, 10);
 const inWindow = (iso) => {
@@ -165,7 +179,8 @@ function dedup(matches) {
   const kept = [];
   const index = new Map(); // "home|away" -> [timestamps]
   for (const m of matches) {
-    const key = `${normName(m.home.name)}|${normName(m.away.name)}`;
+    const fem = /feminin|women|frauen/i.test(m.league || "") ? "|f" : "";
+    const key = `${normName(m.home.name)}|${normName(m.away.name)}${fem}`;
     const t = new Date(m.date).getTime();
     const times = index.get(key) || [];
     if (times.some((x) => Math.abs(x - t) <= 6 * 3600 * 1000)) continue;
@@ -178,9 +193,23 @@ function dedup(matches) {
 
 /* ---------------- fonte 1: football-data.org ---------------- */
 
-async function fdFetch(path) {
-  return fetchJson(`https://api.football-data.org/v4${path}`,
-    { "X-Auth-Token": process.env.FOOTBALL_DATA_API_KEY }, 8000);
+// Plano gratuito: 10 req/min. Todas as chamadas à football-data.org
+// (jogos e tabelas) passam por uma fila única espaçada, para um cache
+// frio nunca disparar rajada que estoure o limite e derrube a fonte.
+let fdQueue = Promise.resolve();
+let fdLastCall = 0;
+const FD_MIN_GAP_MS = 700;
+function fdFetch(path) {
+  const run = async () => {
+    const wait = fdLastCall + FD_MIN_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    fdLastCall = Date.now();
+    return fetchJson(`https://api.football-data.org/v4${path}`,
+      { "X-Auth-Token": process.env.FOOTBALL_DATA_API_KEY }, 8000);
+  };
+  const p = fdQueue.then(run, run);
+  fdQueue = p.catch(() => {});
+  return p;
 }
 
 const fdStatus = (s) =>
@@ -194,28 +223,60 @@ async function fdMatches(competitions) {
   // dentro do limite gratuito de 10/min com o cache de 15 min).
   const raw = [];
   const seen = new Set();
+  let firstError = null;
+  let failedBlocks = 0;
+  let partial = false;
+  const deadline = Date.now() + 7000; // não estourar o timeout da função
   for (let start = WINDOW_FROM; start <= WINDOW_TO; start += 10) {
+    if (Date.now() > deadline) { partial = true; break; }
     const from = new Date(Date.now() + start * DAY);
     const to = new Date(Date.now() + Math.min(start + 9, WINDOW_TO) * DAY);
-    const data = await fdFetch(
-      `/matches?competitions=${competitions.join(",")}&dateFrom=${isoDay(from)}&dateTo=${isoDay(to)}`);
+    const path = `/matches?competitions=${competitions.join(",")}` +
+      `&dateFrom=${isoDay(from)}&dateTo=${isoDay(to)}`;
+    let data;
+    try {
+      data = await fdFetch(path);
+    } catch (err) {
+      // 429/timeout/5xx: espera (Retry-After quando houver, teto curto
+      // para não estourar o tempo da função) e tenta SÓ este bloco uma
+      // vez — nunca refaz a janela inteira, que dobraria as requisições
+      // e aprofundaria o 429. Erro de código fora do plano (400/403)
+      // sobe na hora para o fallback de competições decidir.
+      if (err.status === 400 || err.status === 403) throw err;
+      if (Date.now() > deadline) { partial = true; firstError = firstError || err; break; }
+      await sleep(Math.min(err.retryAfterMs || 2000, 4000, Math.max(0, deadline - Date.now())));
+      try { data = await fdFetch(path); }
+      catch (err2) {
+        if (err2.status === 400 || err2.status === 403) throw err2;
+        firstError = firstError || err2;
+        // Dois blocos seguidos falhando = limite/fonte fora: para de
+        // insistir (protege a cota) e entrega o parcial/stale.
+        partial = true;
+        if (++failedBlocks >= 2) break;
+        continue; // bloco perdido não derruba os demais
+      }
+    }
+    failedBlocks = 0; // contador é de blocos SEGUIDOS
     for (const m of data.matches || []) {
       if (!seen.has(m.id)) { seen.add(m.id); raw.push(m); }
     }
   }
-  return raw;
+  if (!raw.length && firstError) throw firstError;
+  return { raw, partial };
 }
 
 async function footballDataSource() {
   if (!process.env.FOOTBALL_DATA_API_KEY) return null;
-  let raw;
+  let raw, partial;
   try {
-    raw = await fdMatches(FD_COMPETITIONS);
-  } catch {
-    // Se algum código fora do plano derrubar a consulta inteira (ex.: CLI
-    // sem liberação na conta), tenta de novo só com as 12 do gratuito.
-    if (FD_COMPETITIONS.every((c) => FD_FREE.includes(c))) throw new Error("football-data indisponível");
-    raw = await fdMatches(FD_FREE);
+    ({ raw, partial } = await fdMatches(FD_COMPETITIONS));
+  } catch (err) {
+    // Só código fora do plano (400/403, ex.: CLI sem liberação) justifica
+    // repetir a consulta com as 12 gratuitas. 429/timeout NÃO repete a
+    // janela: isso dobraria as requisições dentro do mesmo minuto.
+    const planError = err.status === 400 || err.status === 403;
+    if (!planError || FD_COMPETITIONS.every((c) => FD_FREE.includes(c))) throw err;
+    ({ raw, partial } = await fdMatches(FD_FREE));
   }
   const leagues = new Map();
   const matches = raw.map((m) => {
@@ -230,7 +291,7 @@ async function footballDataSource() {
         { home: m.score.fullTime.home, away: m.score.fullTime.away }
     };
   });
-  return { leagues, matches };
+  return { leagues, matches, partial };
 }
 
 async function fdStandings(code) {
@@ -255,14 +316,15 @@ const seasonStartYear = () => {
 };
 const OLDB_NAMES = {
   bl2: "2. Bundesliga (Alemanha)", bl3: "3. Liga (Alemanha)",
-  dfb: "DFB-Pokal (Copa da Alemanha)"
+  dfb: "DFB-Pokal (Copa da Alemanha)",
+  ffb1: "Frauen-Bundesliga (Alemanha)", WCL: "Champions League Feminina"
 };
 const oldbLeagues = () => {
   const season = seasonStartYear();
   const fromEnv = (process.env.OPENLIGADB_LEAGUES || "").split(",")
     .map((s) => s.trim()).filter((s) => /^[a-z0-9]{2,12}$/i.test(s));
   const shortcuts = fromEnv.length ? fromEnv :
-    ["bl2", "bl3", "dfb", `uel${season}`, `uecl${season}`];
+    ["bl2", "bl3", "dfb", "ffb1", "WCL", `uel${season}`, `uecl${season}`];
   return shortcuts.map((shortcut) => ({
     shortcut,
     id: `OLDB-${shortcut}`,
@@ -297,7 +359,8 @@ async function openLigaSource() {
     const data = await fetchJson(
       `https://api.openligadb.de/getmatchdata/${encodeURIComponent(league.shortcut)}/${season}`);
     if (!Array.isArray(data)) throw new Error("resposta inesperada");
-    return data.filter((m) => inWindow(m.matchDateTimeUTC)).map((m) => oldbMatch(m, league));
+    return data.filter((m) => m.team1 && m.team2 && inWindow(m.matchDateTimeUTC))
+      .map((m) => oldbMatch(m, league));
   }));
   const matches = [];
   perLeague.forEach((r, i) => {
@@ -312,7 +375,7 @@ async function openLigaSource() {
 }
 
 async function oldbStandings(shortcut) {
-  if (!["bl2", "bl3"].includes(shortcut)) return []; // copa/europeias: sem tabela única honesta
+  if (!["bl2", "bl3", "ffb1"].includes(shortcut)) return []; // copa/europeias: sem tabela única honesta
   const data = await fetchJson(
     `https://api.openligadb.de/getbltable/${shortcut}/${seasonStartYear()}`);
   if (!Array.isArray(data)) return [];
@@ -327,9 +390,18 @@ async function oldbStandings(shortcut) {
 
 /* ---------------- fonte 3: Football Charts (chave gratuita) ---------------- */
 
+// 14 ligas x 2 chamadas x 4 atualizações/dia (subcache 6h) = 112/dia,
+// dentro da cota gratuita de 200/dia com folga para tabelas sob demanda
+// (também em subcache de 6h). Códigos confirmados no endpoint público
+// /leagues/ da fonte (99 ligas; Argentina/México/copas sul-americanas
+// não existem nela). Conta completa em docs/APIS.md.
 const FC_NAMES = {
   brazil2: "Brasileirão Série B", usa1: "MLS (EUA)", eng1: "League One (Inglaterra)",
-  spain2: "LaLiga 2 (Espanha)", italy2: "Serie B (Itália)", france2: "Ligue 2 (França)"
+  spain2: "LaLiga 2 (Espanha)", italy2: "Serie B (Itália)", france2: "Ligue 2 (França)",
+  turkey1: "Super Lig (Turquia)", belgium1: "Jupiler Pro League (Bélgica)",
+  "scot-premier": "Premiership (Escócia)", saudi1: "Saudi Pro League (Arábia Saudita)",
+  portugal2: "Liga Portugal 2", japan1: "J1 League (Japão)",
+  austria1: "Bundesliga (Áustria)", denmark1: "Superliga (Dinamarca)"
 };
 const FC_CALENDAR = new Set(["brazil2", "usa1"]); // temporada = ano civil
 const fcLeagues = () => {
@@ -349,13 +421,14 @@ const fcFetch = (path) => fetchJson(`https://api.football-charts.com/api/v1/${pa
 const slug = (name) => normName(name).replace(/\s+/g, "-") || "time";
 
 function fcMatch(m, league, finished) {
-  const date = m.kickoff_utc || (m.date ? `${m.date}T${m.time_utc || m.time || "00:00:00"}Z` : null);
+  const day = m.match_date || m.date;
+  const date = m.kickoff_utc || (day ? `${day}T${m.time_utc || m.time || "00:00:00"}Z` : null);
   if (!date || !inWindow(date)) return null;
   const homeName = m.homeTeam || m.home_team;
   const awayName = m.awayTeam || m.away_team;
   if (!homeName || !awayName) return null;
   let score = null;
-  const parsed = typeof m.score === "string" && m.score.match(/^(\d+):(\d+)$/);
+  const parsed = typeof m.score === "string" && m.score.match(/^(\d+):(\d+)/); // aceita sufixo (ex.: "1:2AfP")
   if (finished && parsed) score = { home: Number(parsed[1]), away: Number(parsed[2]) };
   // Só campos descritivos entram: qualquer campo de modelo da fonte é
   // descartado aqui e nunca chega ao payload.
@@ -372,29 +445,46 @@ function fcMatch(m, league, finished) {
 
 async function footballChartsSource() {
   if (!process.env.FOOTBALLCHARTS_API_KEY) return null;
-  return cached("football-charts", async () => {
+  const result = await cached("football-charts", async () => {
     const leagues = new Map();
-    const perLeague = await Promise.allSettled(fcLeagues().map(async (league) => {
-      const [results, fixtures] = await Promise.all([
+    const leaguesList = fcLeagues();
+    const perLeague = [];
+    for (let i = 0; i < leaguesList.length; i += 4) { // máx. 8 chamadas simultâneas
+      perLeague.push(...await Promise.allSettled(leaguesList.slice(i, i + 4).map(async (league) => {
+      // Resultados e fixtures independentes: erro de temporada num lado
+      // (HTTP 400) não derruba o outro nem a liga inteira.
+      const [results, fixtures] = await Promise.allSettled([
         fcFetch(`leagues/${league.code}/results/?season=${fcSeason(league.code)}`),
         fcFetch(`leagues/${league.code}/fixtures/`)
       ]);
-      return [
-        ...(results.matches || []).map((m) => fcMatch(m, league, true)),
-        ...(fixtures.matches || []).map((m) => fcMatch(m, league, false))
-      ].filter(Boolean);
-    }));
+      const out = [];
+      if (results.status === "fulfilled")
+        out.push(...(results.value.matches || []).map((m) => fcMatch(m, league, true)));
+      if (fixtures.status === "fulfilled")
+        out.push(...(fixtures.value.matches || []).map((m) => fcMatch(m, league, false)));
+      return out.filter(Boolean);
+      })));
+    }
     const matches = [];
+    let partial = false;
     perLeague.forEach((r, i) => {
+      if (r.status !== "fulfilled" || !r.value.length) partial = true;
       if (r.status === "fulfilled" && r.value.length) {
-        const league = fcLeagues()[i];
+        const league = leaguesList[i];
         leagues.set(league.id, league.name);
         matches.push(...r.value);
       }
     });
     if (!matches.length) throw new Error("football-charts sem jogos na janela");
-    return { leagues, matches };
+    return { leagues, matches, partial };
   }, FC_TTL_MS);
+  if (result.partial && !result._shortened) {
+    // Parcial não fica travado 6h: expira em ~30 min para tentar completar.
+    result._shortened = true;
+    const entry = cache.get("football-charts");
+    if (entry) entry.at = Date.now() - FC_TTL_MS + 30 * 60 * 1000;
+  }
+  return result;
 }
 
 async function fcStandings(code) {
@@ -509,11 +599,21 @@ async function matchesPayload() {
   results.forEach((r, i) => {
     const id = defs[i][0];
     if (r.status === "fulfilled" && r.value) {
+      const prev = lastGoodBySource.get(id);
+      if (!r.value.partial || !prev || r.value.matches.length >= prev.matches.length)
+        lastGoodBySource.set(id, r.value);
       for (const [lid, name] of r.value.leagues) if (!leagues.has(lid)) leagues.set(lid, name);
       matches.push(...r.value.matches);
-      sources.push({ id, ok: true, matches: r.value.matches.length });
+      sources.push({ id, ok: true, ...(r.value.partial ? { partial: true } : {}), matches: r.value.matches.length });
     } else if (r.status === "fulfilled") {
       sources.push({ id, ok: false, configured: false, matches: 0 });
+    } else if (lastGoodBySource.has(id)) {
+      // Fonte caiu (ex.: 429 da football-data.org): serve a última cópia
+      // boa DELA, marcada stale — as ligas dela não somem da tela.
+      const stale = lastGoodBySource.get(id);
+      for (const [lid, name] of stale.leagues) if (!leagues.has(lid)) leagues.set(lid, name);
+      matches.push(...stale.matches);
+      sources.push({ id, ok: true, stale: true, matches: stale.matches.length });
     } else {
       sources.push({ id, ok: false, configured: true, matches: 0 });
     }
@@ -527,6 +627,8 @@ async function matchesPayload() {
   return {
     source: active.map((s) => s.id).join("+"),
     sourceLabel: attributions.map((a) => a.label).join(" · ") +
+      (sources.some((x) => x.stale) ? " · uma fonte está fora do ar: exibindo a última cópia dela" : "") +
+      (sources.some((x) => x.partial) ? " · uma fonte respondeu parcialmente" : "") +
       " · placares podem ter atraso · atualizado em " +
       now.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
     attributions, sources,
@@ -540,10 +642,11 @@ async function standingsPayload(leagueId) {
   if (FD_COMPETITIONS.includes(leagueId) && process.env.FOOTBALL_DATA_API_KEY) {
     return { standings: await fdStandings(leagueId) };
   }
-  if (leagueId.startsWith("OLDB-")) {
+  if (leagueId.startsWith("OLDB-") &&
+      oldbLeagues().some((l) => l.id === leagueId)) {
     return { standings: await oldbStandings(leagueId.slice(5)) };
   }
-  if (leagueId.startsWith("FC-")) {
+  if (leagueId.startsWith("FC-") && fcLeagues().some((l) => l.id === leagueId)) {
     return { standings: await fcStandings(leagueId.slice(3)) };
   }
   if (leagueId.startsWith("SDB-") && SDB_LEAGUES.some((l) => l.idLeague === leagueId.slice(4))) {
@@ -564,7 +667,7 @@ export default async (req) => {
         const p = await standingsPayload(league);
         if (!p) throw Object.assign(new Error("liga inválida"), { invalidLeague: true });
         return p;
-      });
+      }, 6 * 3600 * 1000); // tabela muda devagar; TTL longo protege as cotas
       return json(200, payload, true);
     }
     const payload = await cached("matches", matchesPayload);

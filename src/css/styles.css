@@ -105,7 +105,7 @@ main{max-width:1100px;margin:0 auto;padding:12px}
 .league-head{display:flex;align-items:center;gap:8px;margin:0 0 10px;min-width:0}
 /* min-width:0 é o que permite o nome longo truncar em vez de empurrar
    a contagem e a estrela para fora da tela. */
-.league-name{flex:1;min-width:0;margin:0;font-size:1.02rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.league-name{flex:0 1 auto;min-width:0;margin:0;font-size:1.02rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .league-count{flex:none;color:var(--muted);font-size:.85rem;font-weight:600;white-space:nowrap}
 .league-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 
@@ -123,7 +123,7 @@ main{max-width:1100px;margin:0 auto;padding:12px}
 @keyframes live-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.live-dot{animation:none}}
 .team-row{display:flex;align-items:center;gap:10px;padding:5px 0;min-width:0}
-.team-name{flex:1;min-width:0;font-weight:600;font-size:1rem;
+.team-name{flex:0 1 auto;min-width:0;font-weight:600;font-size:1rem;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .team-score{flex:none;font-size:1.3rem;font-weight:800;min-width:1.2em;text-align:right}
 .team-row.is-winner .team-name{font-weight:800}
@@ -196,7 +196,7 @@ th,td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--border)}
 th{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.03em}
 td.team-cell{text-align:left;font-weight:700;width:168px;max-width:168px}
 .team-cell-inner{display:flex;align-items:center;gap:9px;min-width:0}
-.team-cell-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team-cell-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 tr:last-child td{border-bottom:none}
 .table-wrap th:first-child,.table-wrap td:first-child,
 .table-wrap th:nth-child(2),.table-wrap td.team-cell{
@@ -225,7 +225,7 @@ footer a{display:inline-block;padding:12px 6px}
 .modal-teams{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
 .modal-team{display:flex;align-items:center;gap:8px;min-width:0}
 .modal-team:last-child{flex-direction:row-reverse;text-align:right}
-.modal-team-name{min-width:0;font-size:.98rem;overflow-wrap:anywhere}
+.modal-team-name{flex:0 1 auto;min-width:0;font-size:.98rem;overflow-wrap:anywhere}
 .modal .crest-lg{width:44px;height:44px;border-radius:12px}
 .compare{margin:14px 0}
 .compare-row{margin:10px 0}
@@ -263,13 +263,31 @@ footer a{display:inline-block;padding:12px 6px}
    A home mostra só jogos. Tabela aparece na visão da liga (cabeçalho da
    liga ou busca) e na visão do time (clique no escudo+nome do card). */
 [hidden]{display:none!important}
-.team-link{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:44px;
-  padding:2px 4px 2px 0;border:none;border-radius:10px;background:none;color:inherit;
+/* Área clicável do time = exatamente escudo + nome: largura do conteúdo
+   (fit-content, sem flex:1), sem padding lateral, truncando o nome longo
+   sem estourar. Altura acompanha o escudo (44px no card); o min-height
+   de 44px mantém alvo de toque onde o escudo é menor (tabela/busca).
+   Hover/toque/foco ficam contidos nessa caixa; o espaço vazio da linha
+   pertence ao card (abre o jogo), não ao time. */
+.team-link{display:inline-flex;align-items:center;gap:10px;flex:0 1 auto;
+  width:fit-content;max-width:100%;min-width:0;min-height:44px;
+  padding:0;border:none;border-radius:10px;background:none;color:inherit;
   font:inherit;text-align:left;cursor:pointer}
-.team-link:hover .team-name,.team-link:hover .team-cell-name{color:var(--accent)}
-.league-link{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;
-  padding:2px 0;border:none;border-radius:10px;background:none;color:inherit;
+.team-link:hover{background:var(--surface2)}
+.team-link:active{background:var(--surface2)}
+.team-link:hover .team-name,.team-link:hover .team-cell-name,
+.team-link:hover .modal-team-name{color:var(--accent)}
+/* Placar/estrela (card) e selo/botão (mini-jogo) encostam à direita sem
+   esticar o botão do time: quem empurra é a margem, que não é clicável. */
+.team-row .team-link,.mini-match .team-link{margin-right:auto}
+.list-item .team-link,.list-item .league-link{min-width:0}
+/* Mesmo princípio no cabeçalho da liga: caixa = nome + "Tabela ›". */
+.league-link{display:inline-flex;align-items:center;gap:8px;flex:0 1 auto;
+  width:fit-content;max-width:100%;min-width:0;min-height:44px;
+  padding:0;border:none;border-radius:10px;background:none;color:inherit;
   font:inherit;text-align:left;cursor:pointer}
+.league-head .league-link{margin-right:auto}
+.league-link:hover,.league-link:active{background:var(--surface2)}
 .league-link:hover .league-name{color:var(--accent)}
 .league-link .league-name{font-size:1.02rem;font-weight:700;text-align:left}
 .league-link-hint{flex:none;color:var(--muted);font-size:.82rem;font-weight:700;white-space:nowrap}
@@ -286,7 +304,7 @@ footer a{display:inline-block;padding:12px 6px}
 .search-results{margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
 .search-results-title{font-size:.85rem;font-weight:700;color:var(--muted);margin:0 0 8px}
 .search-chips{display:flex;flex-wrap:wrap;gap:8px}
-.search-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;max-width:100%;
+.search-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:0;max-width:100%;
   padding:6px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);
   color:var(--text);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
 .search-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -321,7 +339,10 @@ footer a{display:inline-block;padding:12px 6px}
 .table-wrap tr.is-highlight td{background:var(--surface2)}
 .table-wrap tr.is-highlight .team-cell-name{color:var(--accent)}
 .source-attribution{overflow-wrap:anywhere}
-.modal .team-link{flex:none;width:100%}
+/* No modal, cada time ocupa só escudo+nome, encostado na sua borda. */
+.modal .team-link{flex:0 1 auto;width:fit-content;max-width:100%}
+.modal-teams .modal-team:first-child{justify-self:start}
+.modal-teams .modal-team:last-child{justify-self:end}
 td.team-cell .team-link{gap:9px;padding:0}
 
 /* Celular estreito: marca só com o ícone (o link mantém o aria-label),
@@ -366,3 +387,14 @@ td.team-cell .team-link{gap:9px;padding:0}
   .filters{grid-template-columns:minmax(180px,2fr) minmax(140px,1fr) minmax(150px,1fr) minmax(130px,1fr) auto}
 }
 @media(min-width:1024px){.league-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Links oficiais externos (liga/time/modal): alvo >=44px, sem estouro. */
+.official-links-box{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.official-link{display:inline-flex;align-items:center;min-height:44px;max-width:100%;
+  padding:8px 12px;border:1px solid var(--border);border-radius:10px;
+  background:var(--surface2);color:var(--text);font-weight:600;font-size:.9rem;
+  text-decoration:none;overflow-wrap:anywhere}
+.official-link:hover{border-color:var(--accent);color:var(--accent)}
+.official-links-compact{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;
+  margin:16px 0 0;padding-top:12px;border-top:1px solid var(--border);font-size:.9rem}
+.official-links-compact .official-link{border:none;background:none;padding:8px 4px;color:var(--accent)}

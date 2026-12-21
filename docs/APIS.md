@@ -7,8 +7,9 @@ repassados ao front.
 
 A função `netlify/functions/football.mjs` consulta as fontes **em paralelo**,
 com timeout, cache de 15 min e **degradação graciosa**: se uma fonte cair ou
-não estiver configurada, as outras seguem; se todas caírem, serve a última
-cópia boa marcada com `stale: true`. Jogos repetidos entre fontes são
+não estiver configurada, as outras seguem e a fonte caída serve a **última
+cópia boa dela** (`sources[].stale: true`); se todas caírem sem cópia,
+serve a última cópia boa do payload com `stale: true`. Jogos repetidos entre fontes são
 deduplicados por nome de time normalizado + horário (±6h), com prioridade
 football-data.org > TheSportsDB > Football Charts > OpenLigaDB. Forma,
 médias e confronto direto são calculados dos resultados da janela
@@ -24,9 +25,20 @@ esconde forma e médias) — nunca número inventado.
   League (PL), Championship (ELC), La Liga (PD), Bundesliga (BL1), Serie A
   Itália (SA), Ligue 1 (FL1), Eredivisie (DED), Primeira Liga (PPL),
   Champions League (CL), **Euro (EC)** e **Copa do Mundo (WC)**.
-  O padrão da função também pede **CLI (Libertadores)**; se a conta não
-  liberar esse código e a consulta inteira falhar, a função repete a busca
-  só com as 12 do gratuito. Fora do gratuito: Série B e Copa do Brasil.
+  O padrão da função também pede **CLI (Libertadores)**; só erro de código
+  fora do plano (400/403) faz a função repetir a busca com as 12 do
+  gratuito. Fora do gratuito: Série B e Copa do Brasil.
+- **Robustez (incidente 20/12 21:22):** num deploy sem cache a fonte caiu
+  para `ok:false` (hoje foi de 31 para 6 jogos). Causa provável: 6 blocos
+  de datas em rajada + repetição da janela inteira em qualquer erro =
+  12 requisições no mesmo minuto, acima das 10 do plano (429 em cascata).
+  Correções: fila única espaçada (≥1,1 s entre chamadas, jogos e tabelas),
+  retry **só do bloco** que falhou (respeita `Retry-After`, teto 6 s),
+  dois blocos seguidos falhando interrompe a busca e entrega parcial,
+  429/timeout nunca repete a janela, tabela em cache de 6 h e última
+  cópia boa por fonte quando ela cai. Validado por simulação: 429 no 1º
+  bloco → 7 chamadas e fonte ok; 429 sempre → 4 chamadas e para; fonte
+  boa e depois em 429 → serve cópia `stale` dela.
 - Endpoints: `/v4/matches` (janela em blocos de 10 dias) e
   `/v4/competitions/{código}/standings`.
 - **Não fornece no gratuito:** xG, escanteios/posse/chutes/cartões,
@@ -40,22 +52,26 @@ esconde forma e médias) — nunca número inventado.
 - `https://api.openligadb.de`, leitura **sem cadastro nem chave**, dados da
   comunidade sob **licença ODbL** (uso livre com crédito; crédito vai no
   `sourceLabel`/`attributions`). Sem cota publicada; a função usa cache de
-  15 min e 5 chamadas por atualização.
+  15 min e 7 chamadas por atualização.
 - Ligas ligadas: **2. Bundesliga (bl2), 3. Liga (bl3), DFB-Pokal (dfb),
-  Europa League (uel\<ano\>) e Conference League (uecl\<ano\>)**.
+  Frauen-Bundesliga (ffb1), Champions League Feminina (WCL), Europa League
+  (uel\<ano\>) e Conference League (uecl\<ano\>)** — ffb1/WCL testadas ao
+  vivo em 20/12/2026 (35 e 27 jogos na janela; WCL sem futuros carregados).
+  Áustria e Suíça seguem vazias; Premier/Champions/Bundesliga/Eredivisie
+  existem lá mas duplicariam o football-data.org com nomes em alemão.
   Bundesliga e Champions ficam de fora porque o football-data.org já cobre.
   Sobrescrevível com `OPENLIGADB_LEAGUES`. A Áustria (öbl/BLÖ) retornou
   temporada vazia no teste de 20/12/2026 e ficou de fora.
 - Endpoints: `/getmatchdata/{atalho}/{temporada}` (temporada inteira;
   filtramos a janela) e `/getbltable/{atalho}/{temporada}` (tabela só para
-  bl2/bl3; copa e europeias não têm tabela única, então a ausência é
+  bl2/bl3/ffb1; copa e europeias não têm tabela única, então a ausência é
   honesta: `standings: []`).
 - Medido em 20/12/2026: **212 jogos na janela** (54 da 2. Bundesliga, 60 da
   3. Liga, 8 da DFB-Pokal, 36 da Europa League, 54 da Conference) e
   **6 jogos no dia** (3 + 3 nas ligas alemãs). Escudos vêm de imgur e
   Wikimedia e passam pelo proxy de escudos.
 
-## 3. Football Charts (chave gratuita de uso pessoal — pendente)
+## 3. Football Charts (chave gratuita de uso pessoal)
 
 - `https://api.football-charts.com/api/v1`, 98 ligas. Sem chave: 25
   req/dia por IP. **Chave gratuita: 200 req/dia** (100 até confirmar o
@@ -67,11 +83,23 @@ esconde forma e médias) — nunca número inventado.
   `FOOTBALLCHARTS_API_KEY` com esse valor. Sem a variável, a fonte fica
   desligada (a função não usa o modo sem chave em produção: 25/dia num IP
   compartilhado do Netlify estouraria e o dado sumiria sem aviso).
-- Ligas ligadas com a chave: **Brasileirão Série B (brazil2), MLS (usa1),
-  League One (eng1), LaLiga 2 (spain2), Serie B Itália (italy2) e Ligue 2
-  (france2)** — sobrescrevível com `FOOTBALLCHARTS_LEAGUES`. Cada liga custa
-  2 chamadas (resultados + próximos jogos) por atualização, com subcache de
-  2h na função: no máximo ~144 chamadas/dia, dentro das 200.
+- Ligas ligadas com a chave (**14**): as 6 originais — Brasileirão Série B
+  (brazil2), MLS (usa1), League One (eng1), LaLiga 2 (spain2), Serie B
+  Itália (italy2), Ligue 2 (france2) — mais **Super Lig Turquia (turkey1),
+  Jupiler Pro League Bélgica (belgium1), Premiership Escócia
+  (scot-premier), Saudi Pro League (saudi1), Liga Portugal 2 (portugal2),
+  J1 League Japão (japan1), Bundesliga Áustria (austria1) e Superliga
+  Dinamarca (denmark1)** — sobrescrevível com `FOOTBALLCHARTS_LEAGUES`.
+  Códigos confirmados no endpoint público `/leagues/` (99 ligas).
+  **Argentina, México, Colômbia, Chile, Copa do Brasil, Libertadores e
+  Sudamericana não existem nesta fonte** (América do Sul = só Brasil).
+- **Conta de cota:** a fonte atualiza 1×/dia (~06:00 UTC), então o
+  subcache é de **6 h** (4 atualizações/dia): 14 ligas × 2 chamadas
+  (resultados + fixtures) × 4 = **112/dia**, dentro das 200 com folga
+  para tabelas sob demanda (cache de 6 h, no pior caso +56/dia = 168).
+  Fixtures cobrem só poucos dias à frente e vêm com `match_date`+`time`
+  (sem `kickoff_utc`); resultados e fixtures são buscados de forma
+  independente para erro de temporada não derrubar a liga.
 - Endpoints: `/leagues/{código}/results/?season=`, `/fixtures/` e
   `/table/?season=`. A resposta de próximos jogos e de tabela traz campos
   de modelo; a função **descarta todos** e só repassa jogo, placar e tabela
@@ -139,6 +167,21 @@ No payload, cada time traz `crest` (URL https original, contrato antigo) e
   por `+` (ex.: `football-data+openligadb`); `source` continua `"demo"` só
   nos dados de demonstração.
 
+## As 10 principais — garantia
+
+Lista fixa no front (`TOP_LEAGUES` em `src/js/app.js`, travada no
+validador): Brasileirão Série A (BSA), Premier League (PL), La Liga (PD),
+Bundesliga (BL1), Serie A Itália (SA), Ligue 1 (FL1), Champions League
+(CL), Libertadores (CLI), Copa do Mundo (WC) e Euro (EC). Elas aparecem
+sempre no filtro e na busca, vêm primeiro nos grupos do dia e, sem jogo
+no dia, mostram estado honesto + próximo jogo na janela. Fonte primária
+de todas: football-data.org (CLI depende da liberação da conta; WC/EC só
+têm jogos em ano de torneio). Reserva possível no Football Charts para
+BSA/PL/PD/BL1/SA/FL1/CL (`brazil1/premier/spain1/germany1/italy1/
+france1/ucl`), não ligada por padrão para não gastar cota duplicando —
+a proteção no dia a dia é a última cópia boa por fonte. Libertadores,
+Copa do Mundo e Euro não têm reserva gratuita conhecida.
+
 ## Alternativas avaliadas e não integradas
 
 | Fonte | Gratuito | Por que não |
@@ -153,6 +196,56 @@ No payload, cada time traz `crest` (URL https original, contrato antigo) e
 
 Resposta combinada em memória por 15 min + `s-maxage=900,
 stale-while-revalidate=3600` na CDN do Netlify; Football Charts com
-subcache de 2h por causa da cota diária. Visitantes nunca chamam as APIs
+subcache de 6h por causa da cota diária; tabelas em cache de 6 h; cache
+com stale-on-error (cópia vencida é servida se a atualização falhar). Visitantes nunca chamam as APIs
 direto. Sem nenhuma fonte respondendo (e sem cópia boa anterior), a função
 responde 502/503 e o front mostra a demonstração rotulada.
+
+## Pesquisa 20/12/2026 — GitHub, sites oficiais e placar ao vivo
+
+### GitHub: nada legítimo supera as fontes atuais em jogos de hoje/futuros
+Busca real em listas e repos (openfootball/awesome-football, football.json,
+datasets históricos): datasets do GitHub são fortes em **histórico** e fracos
+em hoje/futuro. Comparativo resumido (stars em 20/12/2026):
+
+| Candidato | Volume | Atualização | Licença | Veredito |
+|---|---|---|---|---|
+| openfootball/football.json (1.090★) | ~13 ligas, quase tudo já coberto | 1x/dia, placar pode atrasar dias | CC0 | Redundância barata possível; ganho pequeno |
+| schochastics/football-data (71★) | 1,24M jogos, 207 ligas, 1888–2023 | Parado em 2023 | ODC-By | Só H2H histórico offline |
+| martj42/international_results (534★) | 50 mil jogos de seleções desde 1872 | Comunitária, atraso | CC0 | H2H de seleções offline |
+| hudl/open-data StatsBomb (3.899★) | ~3.961 jogos de eventos | Releases espaçados | Pesquisa/não-comercial, sem redistribuir | Fora do escopo |
+| marksixdata (0★, dez/2026) | 50 competições, só encerrados (~5/dia) | Diária declarada | CC BY 4.0 | Novo demais; monitorar |
+
+Descartados por termos/fragilidade: open-matchday (147 competições, mas
+redistribui ESPN/FotMob/Flashscore/Soccerway), soccerdata/worldfootballR
+(scraping), wrappers não oficiais de Sofascore/LiveScore/Flashscore,
+football-data.co.uk (termos: uso pessoal/acadêmico, sem bots/IA) e
+transfermarkt-datasets (raspagem, pausado). Nenhum foi integrado.
+
+### Sites oficiais das 10 principais: 0 feed gratuito, 10 para linkar
+Nenhuma das 10 (Premier League, La Liga, Bundesliga, Serie A, Ligue 1,
+CBF, Champions, Libertadores, Copa do Mundo, Euro) oferece API/feed
+público licenciado gratuito nem widget oficial para terceiros — direitos
+de dados são B2B (Stats Perform/Opta e congêneres). Endpoints internos
+dos sites oficiais são **descartados** (termos limitam a uso
+pessoal/não comercial e proíbem reprodução/base de dados/mineração).
+O caminho legítimo é linkar as páginas oficiais de estatísticas na visão
+da liga/time (mapa `OFFICIAL_LINKS` no front). Ressalva: os termos da
+Premier League permitem link só para a home (deep-link exige aprovação),
+então o Radar linka a home oficial da PL.
+
+### Placar ao vivo legítimo (sem wrapper)
+"Live wrapper" de Sofascore/LiveScore não é caminho: o Sofascore declara
+oficialmente que não pode compartilhar dados via API (acordos com
+fornecedores) e os termos do LiveScore restringem uso a fins privados
+sem licença. Alternativas verificadas em 20/12/2026:
+- **Widget oficial do Sofascore** (corporate.sofascore.com/widgets):
+  gratuito, iframe de fixtures/tabela com atualização ao vivo, sem
+  cadastro mencionado. Desenho possível: seção "Ao vivo agora" com o
+  widget, mantendo marca/links — aguardando aprovação do Samuel, não
+  integrado. Evitar o widget Power rankings (baseado também em odds).
+- **Highlightly**: free 100 req/dia com live (~1/min); Pro US$ 9,49/mês.
+- **football-data.org**: live nas 12 competições por € 12/mês.
+- **API-Football**: free só temporadas passadas (sem live atual);
+  Pro US$ 16–19/mês com live a cada 15 s e Brasil completo.
+- **TheSportsDB premium**: US$ 9/mês, live a cada 2 min (adaptador pronto).
