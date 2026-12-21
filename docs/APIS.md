@@ -94,9 +94,23 @@ esconde forma e médias) — nunca número inventado.
   **Argentina, México, Colômbia, Chile, Copa do Brasil, Libertadores e
   Sudamericana não existem nesta fonte** (América do Sul = só Brasil).
 - **Conta de cota:** a fonte atualiza 1×/dia (~06:00 UTC), então o
-  subcache é de **6 h** (4 atualizações/dia): 14 ligas × 2 chamadas
-  (resultados + fixtures) × 4 = **112/dia**, dentro das 200 com folga
-  para tabelas sob demanda (cache de 6 h, no pior caso +56/dia = 168).
+  subcache é de **12 h** (2 atualizações/dia): 14 ligas × 2 chamadas
+  (resultados + fixtures) × 2 = **56/dia por instância quente**, dentro
+  das 200 com folga para tabelas sob demanda (cache de 12 h, no pior
+  caso +28/dia = 84/dia). A folga é necessária porque o cache é em
+  memória: instâncias frias/paralelas do Netlify podem repetir a busca.
+  Em 20/12/2026, na estreia da fonte, a cota de 200/dia estourou ainda
+  à noite (e-mail da Football Charts às 23h42 -03). A causa exata não
+  foi provada; os mecanismos prováveis são a conta antiga de 112/dia
+  pressupor um único cache quente e o resultado parcial expirar em
+  30 min, repetindo 28 chamadas por tentativa (liga sem jogo na janela
+  contava como parcial). Correção: liga vazia não conta como parcial,
+  erro de temporada/configuração (400/401/403/404) espera o subcache
+  normal, falha transitória tenta de novo com backoff de 2 h → 4 h →
+  8 h → 12 h e 429 (cota esgotada) só tenta após a virada da
+  meia-noite UTC, quando a cota renova. Falha total também agenda a
+  próxima tentativa (cache negativo), servindo a cópia anterior sem
+  repetir a busca a cada expiração do cache de matches.
   Fixtures cobrem só poucos dias à frente e vêm com `match_date`+`time`
   (sem `kickoff_utc`); resultados e fixtures são buscados de forma
   independente para erro de temporada não derrubar a liga.
@@ -196,7 +210,8 @@ Copa do Mundo e Euro não têm reserva gratuita conhecida.
 
 Resposta combinada em memória por 15 min + `s-maxage=900,
 stale-while-revalidate=3600` na CDN do Netlify; Football Charts com
-subcache de 6h por causa da cota diária; tabelas em cache de 6 h; cache
+subcache de 12h por causa da cota diária; tabelas com cache externo de
+6 h e subcache Football Charts de 12 h; cache
 com stale-on-error (cópia vencida é servida se a atualização falhar). Visitantes nunca chamam as APIs
 direto. Sem nenhuma fonte respondendo (e sem cópia boa anterior), a função
 responde 502/503 e o front mostra a demonstração rotulada.

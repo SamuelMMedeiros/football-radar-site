@@ -168,8 +168,12 @@ ok(!fn.includes("if (FD_COMPETITIONS.every((c) => FD_FREE.includes(c))) throw ne
   "429/timeout não repete a janela inteira (só 400/403 repete sem CLI)");
 for (const code of ["turkey1","belgium1","scot-premier","saudi1","portugal2","japan1","austria1","denmark1"])
   ok(fn.includes(code + ":") || fn.includes(`"${code}":`), `Football Charts: liga ${code} ligada`);
-ok(fn.includes("FC_TTL_MS = 6 * 3600 * 1000") && fn.includes("112/dia"),
-  "Football Charts: subcache 6h e conta de cota documentada");
+ok(fn.includes("FC_TTL_MS = 12 * 3600 * 1000") && fn.includes("56/dia"),
+  "Football Charts: subcache 12h e conta de cota documentada");
+ok(fn.includes("Liga sem jogo na janela") && fn.includes("scheduleFcRetry") &&
+   fn.includes("fcNextRetryAt") && fn.includes("fcTransientRetries") &&
+   !fn.includes("30 * 60 * 1000"),
+  "Football Charts: vazio não é parcial, cache negativo segura retry e transitório tem backoff");
 ok(fn.includes('"ffb1", "WCL"') && fn.includes('"bl2", "bl3", "ffb1"'),
   "OpenLigaDB: Frauen-Bundesliga + Champions Feminina, tabela da ffb1");
 ok(fn.includes("m.match_date") && fn.includes("Promise.allSettled([\n        fcFetch"),

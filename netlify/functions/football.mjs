@@ -31,7 +31,8 @@
 const DAY = 864e5;
 const WINDOW_FROM = -45, WINDOW_TO = 14;
 const TTL_MS = 15 * 60 * 1000;
-const FC_TTL_MS = 6 * 3600 * 1000; // fonte atualiza 1x/dia; 6h protege a cota de 200/dia
+const FC_TTL_MS = 12 * 3600 * 1000; // fonte atualiza 1x/dia; 12h protege a cota de 200/dia
+const FC_PARTIAL_RETRY_MS = 2 * 3600 * 1000; // falha transitória: nova tentativa só em 2h
 
 const FD_FREE = ["BSA", "PL", "PD", "BL1", "SA", "FL1", "DED", "PPL", "ELC", "CL", "EC", "WC"];
 const FD_COMPETITIONS = (process.env.FOOTBALL_COMPETITIONS ||
@@ -52,7 +53,7 @@ function json(status, body, cacheable = false) {
   });
 }
 
-async function cached(key, producer, ttl = TTL_MS) {
+async function cached(key, producer, ttl = TTL_MS, onStaleError = null) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttl) return hit.body;
   if (inflight.has(key)) return inflight.get(key);
@@ -60,8 +61,10 @@ async function cached(key, producer, ttl = TTL_MS) {
     .then((body) => { cache.set(key, { at: Date.now(), body }); return body; })
     .catch((err) => {
       // Nunca some o que já funcionou: com cópia anterior (mesmo vencida),
-      // serve a cópia em vez de propagar o erro.
-      if (hit) return hit.body;
+      // serve a cópia em vez de propagar o erro. Quem chamou pode reagendar
+      // a próxima tentativa (cache negativo) para a falha total não virar
+      // repetição a cada expiração do cache de cima.
+      if (hit) { onStaleError?.(err, hit); return hit.body; }
       throw err;
     })
     .finally(() => inflight.delete(key));
@@ -399,11 +402,15 @@ async function oldbStandings(shortcut) {
 
 /* ---------------- fonte 3: Football Charts (chave gratuita) ---------------- */
 
-// 14 ligas x 2 chamadas x 4 atualizações/dia (subcache 6h) = 112/dia,
-// dentro da cota gratuita de 200/dia com folga para tabelas sob demanda
-// (também em subcache de 6h). Códigos confirmados no endpoint público
-// /leagues/ da fonte (99 ligas; Argentina/México/copas sul-americanas
-// não existem nela). Conta completa em docs/APIS.md.
+// 14 ligas x 2 chamadas x 2 atualizações/dia (subcache 12h) = 56/dia
+// por instância quente, dentro da cota gratuita de 200/dia com folga
+// para tabelas sob demanda (também em subcache de 12h; pior caso
+// +28/dia = 84/dia). A folga importa: o cache é em memória, então
+// instâncias frias/paralelas do Netlify podem repetir a busca, e a
+// conta antiga (112/dia) provavelmente não absorvia isso quando a cota
+// estourou na estreia. Códigos confirmados no endpoint público /leagues/ da fonte
+// (99 ligas; Argentina/México/copas sul-americanas não existem nela).
+// Conta completa em docs/APIS.md.
 const FC_NAMES = {
   brazil2: "Brasileirão Série B", usa1: "MLS (EUA)", eng1: "League One (Inglaterra)",
   spain2: "LaLiga 2 (Espanha)", italy2: "Serie B (Itália)", france2: "Ligue 2 (França)",
@@ -452,9 +459,52 @@ function fcMatch(m, league, finished) {
   };
 }
 
+// Cache negativo da fonte: sem ele, falha total no retry servia a cópia
+// velha mas tentava de novo a cada expiração do cache de matches (15 min),
+// queimando 28 chamadas por tentativa. fcNextRetryAt segura qualquer nova
+// busca até o horário certo; transitório persistente usa backoff
+// 2h -> 4h -> 8h -> 12h (teto), para nem o pior dia passar da cota.
+let fcNextRetryAt = 0;
+let fcQuotaRetryAt = 0;
+let fcTransientRetries = 0;
+const nextUtcMidnight = () => {
+  const now = new Date(Date.now());
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) +
+    5 * 60 * 1000;
+};
+function scheduleFcRetry(failures) {
+  if (failures.includes(429)) {
+    // Cota do dia esgotada: a fonte volta à meia-noite UTC.
+    fcQuotaRetryAt = nextUtcMidnight();
+    fcNextRetryAt = fcQuotaRetryAt;
+  } else if (failures.some((s) => s === 0 || s >= 500)) {
+    fcTransientRetries++;
+    const delay = Math.min(
+      FC_PARTIAL_RETRY_MS * 2 ** (fcTransientRetries - 1), FC_TTL_MS);
+    fcNextRetryAt = Date.now() + delay;
+  } else {
+    // Sem falha, ou só erro de temporada/configuração (400/401/403/404):
+    // próximo ciclo normal de 12h, sem encurtar.
+    fcTransientRetries = 0;
+    fcNextRetryAt = Date.now() + FC_TTL_MS;
+  }
+  const entry = cache.get("football-charts");
+  if (entry) entry.at = fcNextRetryAt - FC_TTL_MS;
+}
+
 async function footballChartsSource() {
   if (!process.env.FOOTBALLCHARTS_API_KEY) return null;
-  const result = await cached("football-charts", async () => {
+  if (Date.now() < fcNextRetryAt) {
+    const entry = cache.get("football-charts");
+    if (entry) return entry.body; // cópia anterior, sem gastar cota
+    const err = new Error("football-charts aguardando janela de retry");
+    err.status = Date.now() < fcQuotaRetryAt ? 429 : 503;
+    throw err;
+  }
+  let staleServed = false;
+  let result;
+  try {
+    result = await cached("football-charts", async () => {
     const leagues = new Map();
     const leaguesList = fcLeagues();
     const perLeague = [];
@@ -467,40 +517,78 @@ async function footballChartsSource() {
         fcFetch(`leagues/${league.code}/fixtures/`)
       ]);
       const out = [];
+      const failures = [];
       if (results.status === "fulfilled")
         out.push(...(results.value.matches || []).map((m) => fcMatch(m, league, true)));
+      else failures.push(results.reason?.status || 0);
       if (fixtures.status === "fulfilled")
         out.push(...(fixtures.value.matches || []).map((m) => fcMatch(m, league, false)));
-      return out.filter(Boolean);
+      else failures.push(fixtures.reason?.status || 0);
+      return { matches: out.filter(Boolean), failures };
       })));
     }
     const matches = [];
-    let partial = false;
+    const failures = [];
     perLeague.forEach((r, i) => {
-      if (r.status !== "fulfilled" || !r.value.length) partial = true;
-      if (r.status === "fulfilled" && r.value.length) {
+      // Liga sem jogo na janela (ex.: temporada encerrada) NÃO é parcial:
+      // tratar vazio como falha fazia o subcache expirar em 30 min e
+      // repetir 28 chamadas até estourar a cota diária.
+      if (r.status !== "fulfilled") { failures.push(0); return; }
+      failures.push(...r.value.failures);
+      if (r.value.matches.length) {
         const league = leaguesList[i];
         leagues.set(league.id, league.name);
-        matches.push(...r.value);
+        matches.push(...r.value.matches);
       }
     });
-    if (!matches.length) throw new Error("football-charts sem jogos na janela");
-    return { leagues, matches, partial };
-  }, FC_TTL_MS);
-  if (result.partial && !result._shortened) {
-    // Parcial não fica travado 6h: expira em ~30 min para tentar completar.
-    result._shortened = true;
-    const entry = cache.get("football-charts");
-    if (entry) entry.at = Date.now() - FC_TTL_MS + 30 * 60 * 1000;
+    if (!matches.length) {
+      const err = new Error("football-charts sem jogos na janela");
+      err.failures = failures;
+      throw err;
+    }
+    return { leagues, matches, partial: failures.length > 0, failures };
+    }, FC_TTL_MS, (err) => {
+      staleServed = true;
+      scheduleFcRetry(err.failures || [err.status || 0]);
+    });
+  } catch (err) {
+    scheduleFcRetry(err.failures || [err.status || 0]);
+    throw err;
   }
+  if (!staleServed) scheduleFcRetry(result.failures || []);
   return result;
 }
 
 async function fcStandings(code) {
   const league = fcLeagues().find((l) => l.code === code);
   if (!league || !process.env.FOOTBALLCHARTS_API_KEY) return [];
-  const data = await cached(`fc-table:${code}`,
-    () => fcFetch(`leagues/${code}/table/?season=${fcSeason(code)}`), FC_TTL_MS);
+  const noteQuota = (err) => {
+    if (err.status === 429) {
+      fcQuotaRetryAt = nextUtcMidnight();
+      fcNextRetryAt = Math.max(fcNextRetryAt, fcQuotaRetryAt);
+    }
+  };
+  let data;
+  if (Date.now() < fcQuotaRetryAt) {
+    // Cota esgotada conhecida: serve a cópia da tabela (mesmo vencida)
+    // sem gastar chamada; sem cópia, erro honesto sem ir à fonte.
+    const entry = cache.get(`fc-table:${code}`);
+    if (!entry) {
+      const err = new Error("football-charts cota diária esgotada");
+      err.status = 429;
+      throw err;
+    }
+    data = entry.body;
+  } else {
+    try {
+      data = await cached(`fc-table:${code}`,
+        () => fcFetch(`leagues/${code}/table/?season=${fcSeason(code)}`),
+        FC_TTL_MS, noteQuota);
+    } catch (err) {
+      noteQuota(err);
+      throw err;
+    }
+  }
   return (data.table || []).map((r) => ({
     position: r.position,
     team: team(`fc-${code}-${slug(r.team)}`, r.team, "", null),
