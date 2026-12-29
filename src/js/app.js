@@ -485,6 +485,11 @@ function matchCard(m) {
     `${statusLabel[m.status] || m.status} · ${dayMonth(localDayKey(m.date))} ${fmtTime(m.date)}`));
   top.append(status);
   if (m.venue) top.append(el("span", "card-venue", m.venue));
+  const share = el("button", "share-btn", "Compartilhar");
+  share.type = "button";
+  share.dataset.shareMatch = String(m.id);
+  share.setAttribute("aria-label", `Compartilhar jogo: ${m.home.name} contra ${m.away.name}`);
+  top.append(share);
   card.append(top, teamRow(m, "home"), teamRow(m, "away"));
   const infos = [infoRow(m.home, m.homeStats), infoRow(m.away, m.awayStats)].filter(Boolean);
   if (infos.length) {
@@ -641,6 +646,23 @@ function renderEmptyState(list) {
    estrela > time > liga > resto do card. Clicar num time nunca abre o
    modal da partida; clicar no resto do card abre o detalhe do jogo. */
 document.addEventListener("click", (e) => {
+  const shareBtn = e.target.closest(".share-btn[data-share-match]");
+  if (shareBtn) {
+    const m = state.matches.find((x) => String(x.id) === shareBtn.dataset.shareMatch);
+    if (m) {
+      const text = `${m.home.name} x ${m.away.name} — ${m.league || "futebol"}, ${dayMonth(localDayKey(m.date))} às ${fmtTime(m.date)} (Football Radar: estatísticas descritivas)`;
+      const url = `${location.origin}${location.pathname}#time/${encodeURIComponent(m.home.id)}`;
+      if (navigator.share) navigator.share({ title: "Football Radar", text, url }).catch(() => {});
+      else if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(`${text} ${url}`).then(() => {
+          const old = shareBtn.textContent;
+          shareBtn.textContent = "Link copiado";
+          setTimeout(() => { shareBtn.textContent = old; }, 2000);
+        }).catch(() => {});
+      }
+    }
+    return;
+  }
   const fav = e.target.closest(".fav-btn[data-fav-type]");
   if (fav && fav.dataset.delegated === "1") {
     const { favType, favId, favName } = fav.dataset;

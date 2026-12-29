@@ -176,6 +176,9 @@ main{max-width:1100px;margin:0 auto;padding:12px}
   display:inline-flex;align-items:center;justify-content:center;
   width:44px;height:44px;flex:none;border-radius:10px}
 .fav-btn .icon{width:20px;height:20px}
+.share-btn{border:1px solid var(--border);background:none;color:var(--muted);cursor:pointer;
+  padding:6px 10px;min-height:36px;flex:none;border-radius:10px;font:inherit;font-size:.82rem}
+.share-btn:hover{color:var(--text);border-color:var(--accent)}
 .fav-btn.is-fav{color:var(--warn)}
 .empty,.list{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;min-width:0}
 .empty-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}

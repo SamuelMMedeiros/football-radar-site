@@ -86,13 +86,13 @@ ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" t
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
 // 11. Assets versionados (cache-busting) e cache do service worker
-const ASSET_V = "20261220g";
+const ASSET_V = "20261229a";
 for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
   const text = read(f);
-  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0261220g\b)/.test(text),
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0261229a\b)/.test(text),
     `assets em ?v=${ASSET_V}: ${f}`);
 }
-ok(read("src/sw.js").includes('"football-radar-v7"'), "cache do SW em football-radar-v7");
+ok(read("src/sw.js").includes('"football-radar-v9"'), "cache do SW em football-radar-v9");
 
 // 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
 ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
