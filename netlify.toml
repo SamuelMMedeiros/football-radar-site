@@ -1,5 +1,6 @@
 [build]
   publish = "src"
+  command = "python3 scripts/gerar-og.py"
   functions = "netlify/functions"
 
 [[headers]]
