@@ -7,7 +7,7 @@ const state = {
   source: "demo", sourceLabel: "", attributions: [], leagues: [], matches: [], standings: {},
   route: { name: "home" },
   view: "all", selectedDate: null, user: null, supabase: null,
-  updatedAt: null, stale: false, formByTeam: null,
+  updatedAt: null, stale: false, partial: false, sources: [], standingsAt: {}, formByTeam: null,
   favorites: load("fr_favorites", []),       // [{type:'team'|'league', id, name}]
   history: load("fr_history", [])            // [{kind:'busca'|'jogo', label, at}]
 };
@@ -279,7 +279,10 @@ function loadStandings(leagueId) {
       const r = await fetch(`/.netlify/functions/football?resource=standings&league=${encodeURIComponent(key)}`);
       if (r.ok) {
         const data = await r.json();
-        if (Array.isArray(data.standings)) state.standings[key] = data.standings;
+        if (Array.isArray(data.standings)) {
+          state.standings[key] = data.standings;
+          state.standingsAt[key] = data.generatedAt || new Date().toISOString();
+        }
       }
     } catch { /* sem tabela: a visão mostra aviso honesto */ }
   })();
@@ -401,7 +404,8 @@ function formEl(form, teamName) {
   const seq = cleanForm(form);
   wrap.setAttribute("role", "img");
   wrap.setAttribute("aria-label",
-    `Forma recente${teamName ? " de " + teamName : ""}: ` + (seq.map((r) => labels[r] || r).join(", ") || "sem jogos registrados"));
+    `Forma recente${teamName ? " de " + teamName : ""}, últimos ${seq.length} jogo(s) registrado(s), do mais antigo ao mais recente: ` +
+    (seq.map((r) => labels[r] || r).join(", ") || "sem jogos registrados"));
   seq.forEach((r) => { const b = el("span", "f-" + r, r); b.setAttribute("aria-hidden", "true"); wrap.append(b); });
   return wrap;
 }
@@ -414,7 +418,7 @@ function formEl(form, teamName) {
 const matchUrl = (m) => `${location.origin}${location.pathname}#jogo/${encodeURIComponent(m.id)}`;
 /* Lembrete só com horário confirmado pela fonte (kickoffConfirmed):
    jogo com data mas hora placeholder/a confirmar não ganha alarme. */
-const isRemindable = (m) => m.status === "scheduled" && m.kickoffConfirmed === true &&
+const isRemindable = (m) => state.source !== "demo" && m.status === "scheduled" && m.kickoffConfirmed === true &&
   Number.isFinite(new Date(m.date).getTime()) && new Date(m.date).getTime() > Date.now();
 const kickoffText = (m) => (m.status === "scheduled" && m.kickoffConfirmed !== true)
   ? `${dayMonth(localDayKey(m.date))} · horário a confirmar`
@@ -499,18 +503,43 @@ function openRemind(m) {
       remindActions(m));
   });
 }
-function shareMatch(m, btn) {
-  const text = `${matchTitle(m)} — ${m.league || "futebol"}, ${kickoffText(m)} (Football Radar: estatísticas descritivas)`;
-  const url = matchUrl(m);
+/* Compartilhar só leva o link público do jogo/tabela: favoritos,
+   histórico, e-mail e filtro pessoal nunca entram na URL nem no texto.
+   Cancelar a folha de compartilhamento não é erro; sem Web Share e sem
+   área de transferência, o link aparece para copiar na mão. */
+function shareLink({ text, url }, btn) {
   if (navigator.share) { navigator.share({ title: "Football Radar", text, url }).catch(() => {}); return; }
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(`${text} ${url}`).then(() => {
-      if (!btn) return;
-      const old = btn.textContent;
-      btn.textContent = "Link copiado";
-      setTimeout(() => { btn.textContent = old; }, 2000);
-    }).catch(() => {});
-  }
+  const copied = () => {
+    if (!btn) return;
+    const old = btn.textContent;
+    btn.textContent = "Link copiado";
+    setTimeout(() => { btn.textContent = old; }, 2000);
+  };
+  const manual = () => openModal((c) => {
+    const h = el("h2", null, "Copiar link"); h.id = "modalTitle";
+    const input = el("input"); input.type = "text"; input.readOnly = true; input.value = url;
+    input.setAttribute("aria-label", "Link direto para copiar");
+    const wrap = el("div", "form-stack"); wrap.append(input);
+    c.append(h, el("p", "muted", "Toque no campo, selecione tudo e copie o link direto:"), wrap);
+    setTimeout(() => { input.focus(); input.select(); }, 50);
+  });
+  if (navigator.clipboard?.writeText)
+    navigator.clipboard.writeText(`${text} ${url}`).then(copied).catch(manual);
+  else manual();
+}
+function shareMatch(m, btn) {
+  if (state.source === "demo") return; // jogo fictício não se compartilha como real
+  shareLink({
+    text: `${matchTitle(m)} — ${m.league || "futebol"}, ${kickoffText(m)} (Football Radar: estatísticas descritivas do histórico)`,
+    url: matchUrl(m)
+  }, btn);
+}
+function shareLeague(leagueId, name, btn) {
+  if (state.source === "demo") return;
+  shareLink({
+    text: `Tabela e jogos de ${name} no Football Radar (estatísticas descritivas do histórico)`,
+    url: `${location.origin}${location.pathname}#liga/${encodeURIComponent(leagueId)}`
+  }, btn);
 }
 /* Forma V/E/D derivada dos jogos encerrados já carregados, para o card
    não ficar sem bolinhas quando a fonte não manda estatísticas do time.
@@ -558,21 +587,24 @@ function renderDataAge() {
   const label = state.sourceLabel.replace(/\s*·\s*atualizado em [^·]+$/i, "")
     .replace(/\s*·\s*placares podem ter atraso/i, "");
   if (state.source === "demo") {
-    banner.textContent = label;
+    banner.textContent = label + " Sem lembrete nem compartilhamento de jogo fictício.";
     banner.classList.remove("ok");
     return;
   }
+  const staleSince = (state.sources || []).map((x) => x && x.staleSince).filter(Boolean).sort()[0];
   const staleNote = state.stale
-    ? " A fonte falhou na última atualização; mostrando a última cópia boa, então confira o horário antes de confiar no placar."
+    ? ` Uma fonte falhou na última atualização; mostrando a última cópia boa dela${staleSince ? " (guardada em " + fmtDate(staleSince) + ")" : ""}, então confira o horário antes de confiar no placar.`
     : "";
-  banner.textContent = [label, dataAgeText()].filter(Boolean).join(" · ") + staleNote;
+  const partialNote = state.partial && !/parcial/i.test(label)
+    ? " Uma fonte respondeu parcialmente; pode faltar jogo ou liga neste recorte." : "";
+  banner.textContent = [label, dataAgeText()].filter(Boolean).join(" · ") + staleNote + partialNote;
   const at = state.updatedAt ? new Date(state.updatedAt).getTime() : NaN;
   const fresh = !Number.isNaN(at) && Date.now() - at <= 60 * 60000;
-  banner.classList.toggle("ok", state.source !== "demo" && fresh && !state.stale);
+  banner.classList.toggle("ok", state.source !== "demo" && fresh && !state.stale && !state.partial);
 }
 
 /* ---------- instalar como aplicativo (PWA) ---------- */
-let deferredInstall = null;
+let deferredInstall = window.__frDeferredInstall || null; // capturado cedo em theme-init.js
 const isStandalone = () =>
   window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
 function showInstall() {
@@ -583,10 +615,13 @@ function showInstall() {
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   deferredInstall = e;
+  window.__frDeferredInstall = e;
   showInstall();
 });
+if (deferredInstall) showInstall();
 window.addEventListener("appinstalled", () => {
   deferredInstall = null;
+  window.__frDeferredInstall = null;
   $("#installBtn").hidden = true;
   $("#installHint").hidden = true;
 });
@@ -600,61 +635,138 @@ $("#installBtn").addEventListener("click", async () => {
       $("#installHint").hidden = true;
     }
     deferredInstall = null;
+    window.__frDeferredInstall = null;
     return;
   }
+  const ua = navigator.userAgent || "";
+  const how = /iphone|ipad|ipod/i.test(ua)
+    ? "Neste aparelho a instalação é pelo navegador: toque em Compartilhar e depois em \"Adicionar à Tela de Início\"."
+    : /android/i.test(ua)
+      ? "Neste aparelho a instalação é pelo navegador: abra o menu (⋮) e toque em \"Instalar aplicativo\" ou \"Adicionar à tela inicial\"."
+      : "Neste navegador a instalação fica no ícone de instalar da barra de endereço ou no menu do navegador, em \"Instalar Football Radar\".";
   openModal((c) => {
     const h = el("h2", null, "Instalar o Football Radar"); h.id = "modalTitle";
     c.append(h, el("p", null,
-      "Neste aparelho a instalação é pelo navegador: toque em Compartilhar e depois em \"Adicionar à Tela de Início\". O Football Radar passa a abrir como aplicativo, com o mesmo conteúdo do site."));
+      how + " O Football Radar passa a abrir como aplicativo, com o mesmo conteúdo do site."));
   });
 });
 
-/* ---------- exportar/importar favoritos sem login ---------- */
+/* ---------- backup sem login: favoritos + histórico ----------
+   Exporta só favoritos e histórico deste aparelho (sem nome, e-mail ou
+   token, mesmo logado). Importar mostra prévia e só mescla após
+   confirmação, sem apagar nem sobrescrever o que já está aqui; o
+   histórico do arquivo só entra se a pessoa marcar na prévia. */
 function favStatus(text) { $("#favTransferStatus").textContent = text; }
 $("#exportFavBtn").addEventListener("click", () => {
   const payload = {
-    app: "football-radar", version: 1,
-    exportedAt: new Date().toISOString(), favorites: state.favorites
+    app: "football-radar", version: 2,
+    exportedAt: new Date().toISOString(),
+    favorites: state.favorites, history: state.history
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = el("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "football-radar-favoritos.json";
+  a.download = "football-radar-backup.json";
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  favStatus(state.favorites.length
-    ? `${state.favorites.length} item(ns) dos favoritos exportado(s). Guarde o arquivo para importar em outro aparelho.`
-    : "Arquivo exportado, mas ainda não há favoritos: toque na estrela de um time ou liga primeiro.");
+  favStatus(`Backup exportado: ${state.favorites.length} item(ns) dos favoritos e ${state.history.length} item(ns) do histórico, sem nome nem e-mail. Guarde o arquivo para importar em outro aparelho.`);
 });
 $("#importFavBtn").addEventListener("click", () => $("#importFavFile").click());
 $("#importFavFile").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
   if (!file) return;
-  if (file.size > 256 * 1024) { favStatus("Arquivo grande demais para ser de favoritos. Nada foi importado."); return; }
+  if (file.size > 256 * 1024) { favStatus("Arquivo grande demais para ser um backup do Football Radar. Nada foi importado."); return; }
   let data;
   try { data = JSON.parse(await file.text()); }
   catch { favStatus("Não consegui ler esse arquivo como JSON. Nada foi importado."); return; }
-  const raw = Array.isArray(data) ? data : data?.favorites;
-  if (!Array.isArray(raw)) { favStatus("Esse arquivo não tem uma lista de favoritos do Football Radar. Nada foi importado."); return; }
-  const clean = [];
-  const seen = new Set(state.favorites.map((f) => `${f.type}:${f.id}`));
-  raw.slice(0, 500).forEach((f) => {
+  // Arquivo de outro app ou versão desconhecida é recusado sem tocar
+  // nos dados. Lista pura é o formato antigo só de favoritos; objeto
+  // antigo da conta pode trazer nome/e-mail, que são ignorados aqui.
+  if (!Array.isArray(data) && data && typeof data === "object") {
+    if (data.app != null && data.app !== "football-radar") {
+      favStatus("Esse arquivo não é um backup do Football Radar. Nada foi importado."); return;
+    }
+    if (data.version != null && ![1, 2].includes(data.version)) {
+      favStatus("Versão de backup não reconhecida. Nada foi importado."); return;
+    }
+    if ((data.favorites != null && !Array.isArray(data.favorites)) ||
+        (data.history != null && !Array.isArray(data.history))) {
+      favStatus("Esse arquivo está adulterado ou incompleto. Nada foi importado."); return;
+    }
+  }
+  const rawFav = Array.isArray(data) ? data : data?.favorites;
+  const rawHist = Array.isArray(data) ? [] : data?.history;
+  if (!Array.isArray(rawFav) && !Array.isArray(rawHist)) {
+    favStatus("Esse arquivo não tem favoritos nem histórico do Football Radar. Nada foi importado."); return;
+  }
+  const cleanFav = [];
+  const seenFav = new Set(state.favorites.map((f) => `${f.type}:${f.id}`));
+  (rawFav || []).slice(0, 500).forEach((f) => {
     if (!f || !["team", "league"].includes(f.type)) return;
     const id = String(f.id ?? "").slice(0, 80);
-    const name = String(f.name ?? "").slice(0, 120);
-    if (!id || !name || seen.has(`${f.type}:${id}`)) return;
-    seen.add(`${f.type}:${id}`);
-    clean.push({ type: f.type, id, name });
+    const name = String(f.name ?? "").trim().slice(0, 120);
+    if (!id || !name || seenFav.has(`${f.type}:${id}`)) return;
+    seenFav.add(`${f.type}:${id}`);
+    cleanFav.push({ type: f.type, id, name });
   });
-  if (!clean.length) { favStatus("Nenhum item novo dos favoritos nesse arquivo: os que ele traz já estão aqui."); return; }
-  state.favorites = [...state.favorites, ...clean];
-  save("fr_favorites", state.favorites);
-  renderAll();
-  syncFavorites();
-  favStatus(`${clean.length} item(ns) dos favoritos importado(s) e somado(s) aos atuais.`);
+  const cleanHist = [];
+  const seenHist = new Set(state.history.map((h) => `${h.kind}:${h.label}`));
+  (rawHist || []).slice(0, 200).forEach((h) => {
+    if (!h || !["busca", "jogo"].includes(h.kind)) return;
+    const label = String(h.label ?? "").trim().slice(0, 160);
+    const at = new Date(h.at).getTime();
+    if (!label || !Number.isFinite(at) || at > Date.now() + 864e5) return;
+    if (seenHist.has(`${h.kind}:${label}`)) return;
+    seenHist.add(`${h.kind}:${label}`);
+    cleanHist.push({ kind: h.kind, label, at: new Date(at).toISOString() });
+  });
+  if (!cleanFav.length && !cleanHist.length) {
+    favStatus("Nenhum item novo nesse backup: o que ele traz já está aqui. Nada foi alterado."); return;
+  }
+  openModal((c) => {
+    const h = el("h2", null, "Conferir backup antes de importar"); h.id = "modalTitle";
+    const form = el("div", "form-stack");
+    const includeHistLabel = el("label");
+    const includeHist = el("input"); includeHist.type = "checkbox"; includeHist.checked = false;
+    includeHistLabel.append(includeHist,
+      el("span", null, `Incluir também o histórico (${cleanHist.length} item(ns) novo(s))`));
+    if (cleanHist.length) form.append(includeHistLabel);
+    const actions = el("div", "modal-actions");
+    const confirmBtn = el("button", "btn btn-primary", "Importar e somar aos atuais");
+    confirmBtn.type = "button";
+    const cancelBtn = el("button", "btn", "Cancelar");
+    cancelBtn.type = "button";
+    cancelBtn.addEventListener("click", () => {
+      closeModal();
+      favStatus("Importação cancelada na prévia. Nada foi alterado.");
+    });
+    confirmBtn.addEventListener("click", () => {
+      state.favorites = [...state.favorites, ...cleanFav];
+      save("fr_favorites", state.favorites);
+      let histAdded = 0;
+      if (cleanHist.length && includeHist.checked) {
+        state.history = [...cleanHist, ...state.history]
+          .sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 50);
+        save("fr_history", state.history);
+        histAdded = cleanHist.length;
+      }
+      renderAll();
+      syncFavorites();
+      closeModal();
+      favStatus(`${cleanFav.length} item(ns) dos favoritos importado(s) e somado(s) aos atuais` +
+        (histAdded ? `, com ${histAdded} item(ns) do histórico somado(s) aos atuais.` :
+          cleanHist.length ? ". O histórico do arquivo não foi incluído." : "."));
+    });
+    actions.append(confirmBtn, cancelBtn);
+    c.append(h,
+      el("p", null, `Este backup traz ${cleanFav.length} item(ns) novo(s) dos favoritos` +
+        (cleanHist.length ? ` e ${cleanHist.length} item(ns) novo(s) do histórico.` : ".")),
+      el("p", "muted", "Importar soma aos dados atuais deste aparelho, sem apagar nem sobrescrever favoritos ou histórico que já estão aqui."),
+      form, actions);
+  });
 });
 
 /* ---------- render: jogos ----------
@@ -752,12 +864,14 @@ function matchCard(m) {
       `Lembrar do jogo: ${m.home.name} contra ${m.away.name}, alarme 30 minutos antes`);
     actions.append(remind);
   }
-  const share = el("button", "share-btn", "Compartilhar jogo");
-  share.type = "button";
-  share.dataset.shareMatch = String(m.id);
-  share.setAttribute("aria-label", `Compartilhar jogo: ${m.home.name} contra ${m.away.name}`);
-  actions.append(share);
-  card.append(actions);
+  if (state.source !== "demo") {
+    const share = el("button", "share-btn", "Compartilhar jogo");
+    share.type = "button";
+    share.dataset.shareMatch = String(m.id);
+    share.setAttribute("aria-label", `Compartilhar jogo: ${m.home.name} contra ${m.away.name}`);
+    actions.append(share);
+  }
+  if (actions.childNodes.length) card.append(actions);
   return card;
 }
 
@@ -871,7 +985,7 @@ function renderEmptyState(list) {
       hint.textContent =
         `A seleção continua em ${selectedLeague.name}. Próximo jogo dela na janela: ` +
         `${WEEKDAY_SHORT[parseDayKey(nextDay).getDay()]} ${dayMonth(nextDay)}, ` +
-        `${fmtTime(next.date)} — ${next.home.name} × ${next.away.name}.`;
+        `${next.kickoffConfirmed === true ? fmtTime(next.date) : "horário a confirmar"} — ${next.home.name} × ${next.away.name}.`;
       addBtn(`Ir para ${dayMonth(nextDay)}`, () => selectDate(nextDay, { center: true }));
     } else {
       hint.textContent =
@@ -1026,7 +1140,7 @@ function buildStandingsTable(rows, highlightTeamId = null) {
     tr.append(tc, cell(r.points), cell(r.played), cell(r.wins), cell(r.draws), cell(r.losses),
       cell(r.goalsFor), cell(r.goalsAgainst), cell(r.goalDifference));
     const fc = el("td");
-    fc.append(formEl(r.form, r.team.name));
+    fc.append(formEl(formOf(r.team, { form: r.form }), r.team.name));
     tr.append(fc);
     const fav = el("td");
     fav.append(favButton("team", r.team.id, r.team.name, true));
@@ -1049,8 +1163,12 @@ function tableSection(leagueId, highlightTeamId = null, heading = "Tabela") {
     if (!box.isConnected && document.body.contains(section) === false && section.parentNode) return;
     const rows = standingsRows(leagueId);
     box.replaceChildren();
-    if (rows && rows.length) box.append(buildStandingsTable(rows, highlightTeamId));
-    else box.append(el("p", "muted", "Sem tabela para esta liga na fonte atual."));
+    if (rows && rows.length) {
+      box.append(buildStandingsTable(rows, highlightTeamId));
+      const at = state.standingsAt[String(leagueId)];
+      if (at) box.append(el("p", "muted",
+        `Tabela consultada em ${fmtDate(at)}; a fonte pode ter cache de até 6 h, então ela pode atrasar em relação ao jogo.`));
+    } else box.append(el("p", "muted", "Sem tabela para esta liga na fonte atual."));
   };
   if (standingsRows(leagueId)) fill();
   else {
@@ -1092,6 +1210,13 @@ function renderLeagueView(leagueId) {
   const head = el("div", "detail-head");
   const actions = el("div", "detail-actions");
   actions.append(favButton("league", leagueId, name, false, true));
+  if (state.source !== "demo") {
+    const share = el("button", "btn", "Compartilhar tabela");
+    share.type = "button";
+    share.setAttribute("aria-label", `Compartilhar tabela e jogos de ${name}`);
+    share.addEventListener("click", () => shareLeague(leagueId, name, share));
+    actions.append(share);
+  }
   head.append(backButton(), detailTitle(name),
     el("p", "detail-meta", `${matches.length} jogo(s) no recorte carregado · tabela e jogos da liga`),
     actions);
@@ -1163,7 +1288,10 @@ function miniMatch(m, teamId) {
   const isHome = String(m.home.id) === String(teamId);
   const opp = isHome ? m.away : m.home;
   const row = el("div", "mini-match");
-  row.append(el("span", "mini-date", `${dayMonth(localDayKey(m.date))} ${fmtTime(m.date)}`),
+  row.append(el("span", "mini-date",
+      m.status === "scheduled" && m.kickoffConfirmed !== true
+        ? `${dayMonth(localDayKey(m.date))} · horário a confirmar`
+        : `${dayMonth(localDayKey(m.date))} ${fmtTime(m.date)}`),
     el("span", "mini-venue", isHome ? "casa" : "fora"),
     teamLink(opp, "crest-sm", "team-cell-name"));
   if (m.status === "finished" && hasScore(m)) {
@@ -1228,9 +1356,10 @@ function renderTeamView(teamId) {
   const statsSection = el("section", "detail-section");
   statsSection.append(el("h3", null, "Forma e médias recentes"));
   if (stats && (stats.form?.length || stats.gfPer != null || stats.gaPer != null)) {
-    if (stats.form && stats.form.length) {
+    const teamForm = formOf(team, stats);
+    if (teamForm.length) {
       const formRow = el("div", "detail-form-row");
-      formRow.append(formEl(stats.form, team.name),
+      formRow.append(formEl(teamForm, team.name),
         el("span", "muted", `V/E/D: ${stats.wins ?? "—"}/${stats.draws ?? "—"}/${stats.losses ?? "—"}`));
       statsSection.append(formRow);
     }
@@ -1481,7 +1610,7 @@ function openMatch(m) {
     leagueBtn.dataset.leagueId = String(m.leagueId);
     leagueBtn.setAttribute("aria-label", `Ver tabela e jogos de ${leagueName(m.leagueId, m.league)}`);
     meta.append(leagueBtn, document.createTextNode(
-      ` · ${fmtDate(m.date)} · ${statusLabel[m.status] || m.status}${m.venue ? " · " + m.venue : ""}`));
+      ` · ${m.status === "scheduled" ? kickoffText(m) : fmtDate(m.date)} · ${statusLabel[m.status] || m.status}${m.venue ? " · " + m.venue : ""}`));
     c.append(meta);
     const h = el("h2", "modal-teams"); h.id = "modalTitle";
     const side = (team) => {
@@ -1516,13 +1645,15 @@ function openMatch(m) {
         `Lembrar do jogo: ${m.home.name} contra ${m.away.name}, alarme 30 minutos antes`);
       matchActions.append(remind);
     }
-    const share = el("button", "btn", "Compartilhar jogo");
-    share.type = "button";
-    share.dataset.shareMatch = String(m.id);
-    share.classList.add("share-btn");
-    share.setAttribute("aria-label", `Compartilhar jogo: ${m.home.name} contra ${m.away.name}`);
-    matchActions.append(share);
-    c.append(matchActions);
+    if (state.source !== "demo") {
+      const share = el("button", "btn", "Compartilhar jogo");
+      share.type = "button";
+      share.dataset.shareMatch = String(m.id);
+      share.classList.add("share-btn");
+      share.setAttribute("aria-label", `Compartilhar jogo: ${m.home.name} contra ${m.away.name}`);
+      matchActions.append(share);
+    }
+    if (matchActions.childNodes.length) c.append(matchActions);
 
     if (m.homeStats && m.awayStats) {
       c.append(el("h3", null, "Ataque × defesa no histórico recente"));
@@ -1537,7 +1668,7 @@ function openMatch(m) {
       );
       c.append(cmp);
       const kv = el("div", "kv");
-      [[`${m.home.name} — forma`, null, m.homeStats.form], [`${m.away.name} — forma`, null, m.awayStats.form],
+      [[`${m.home.name} — forma`, null, formOf(m.home, m.homeStats)], [`${m.away.name} — forma`, null, formOf(m.away, m.awayStats)],
        [`${m.home.name} — V/E/D`, `${m.homeStats.wins}/${m.homeStats.draws}/${m.homeStats.losses}`],
        [`${m.away.name} — V/E/D`, `${m.awayStats.wins}/${m.awayStats.draws}/${m.awayStats.losses}`]
       ].forEach(([label, value, form]) => {
@@ -1582,7 +1713,6 @@ function openMatch(m) {
       const cmp = el("div", "compare");
       if (m.extraStats.corners) cmp.append(compareRow("Escanteios por jogo", m.extraStats.corners.home, m.extraStats.corners.away));
       if (m.extraStats.cards) cmp.append(compareRow("Cartões por jogo", m.extraStats.cards.home, m.extraStats.cards.away));
-      if (m.extraStats.xg) cmp.append(compareRow("xG por jogo", m.extraStats.xg.home, m.extraStats.xg.away));
       c.append(cmp);
     }
 
@@ -1991,8 +2121,9 @@ function renderAttribution() {
   state.matches = data.matches || [];
   state.standings = data.standings || {};
   state.updatedAt = data.updatedAt || data.generatedAt || null;
-  state.stale = Boolean(data.stale) ||
-    (Array.isArray(data.sources) && data.sources.some((s) => s && s.stale));
+  state.sources = Array.isArray(data.sources) ? data.sources : [];
+  state.stale = Boolean(data.stale) || state.sources.some((s) => s && s.stale);
+  state.partial = Boolean(data.partial) || state.sources.some((s) => s && s.partial);
   state.formByTeam = null;
   renderDataAge();
   setInterval(renderDataAge, 60000);

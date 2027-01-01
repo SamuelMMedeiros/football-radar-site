@@ -86,13 +86,13 @@ ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" t
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
 // 11. Assets versionados (cache-busting) e cache do service worker
-const ASSET_V = "20270101b";
+const ASSET_V = "20270101c";
 for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
   const text = read(f);
-  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0270101b\b)/.test(text),
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0270101c\b)/.test(text),
     `assets em ?v=${ASSET_V}: ${f}`);
 }
-ok(read("src/sw.js").includes('"football-radar-v11"'), "cache do SW em football-radar-v11");
+ok(read("src/sw.js").includes('"football-radar-v12"'), "cache do SW em football-radar-v12");
 
 // 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
 ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
@@ -162,7 +162,7 @@ const fn = read("netlify/functions/football.mjs");
 ok(fn.includes("FD_MIN_GAP_MS") && fn.includes("fdQueue") &&
    fn.includes("err.retryAfterMs") && fn.includes("failedBlocks >= 2"),
   "football-data: fila espaçada, retry só do bloco, para após 2 blocos");
-ok(fn.includes("lastGoodBySource") && fn.includes("stale: true, matches: stale.matches.length"),
+ok(fn.includes("lastGoodBySource") && fn.includes("stale: true, staleSince:") && fn.includes("matches: stale.matches.length"),
   "fonte caída serve a última cópia boa dela (stale por fonte)");
 ok(!fn.includes("if (FD_COMPETITIONS.every((c) => FD_FREE.includes(c))) throw new Error"),
   "429/timeout não repete a janela inteira (só 400/403 repete sem CLI)");
@@ -321,9 +321,9 @@ ok(indexHtml.includes('id="installBtn"') && appJs.includes("beforeinstallprompt"
    manifest.id === "/" && manifest.display === "standalone",
   "instalar como aplicativo: prompt do navegador + caminho do iPhone");
 ok(indexHtml.includes('id="exportFavBtn"') && indexHtml.includes('id="importFavBtn"') &&
-   indexHtml.includes('id="importFavFile"') && appJs.includes("football-radar-favoritos.json") &&
+   indexHtml.includes('id="importFavFile"') && appJs.includes("football-radar-backup.json") &&
    appJs.includes("256 * 1024"),
-  "exportar/importar favoritos em JSON sem login, com trava de tamanho");
+  "exportar/importar backup em JSON sem login, com trava de tamanho");
 ok(appJs.includes("derivedForm") && appJs.includes("formOf(team, stats)") &&
    indexHtml.includes("form-legend"),
   "forma V/E/D derivada dos encerrados quando a fonte não manda + legenda");
@@ -340,14 +340,14 @@ ok(css.includes(".card-actions") && css.includes(".remind-btn") &&
 // mescla sem apagar, rota válida e forma auditada
 ok(appJs.includes("Consulta ao servidor") && appJs.includes("cache próprio") &&
    appJs.includes('state.source === "demo"') &&
-   appJs.includes("data.sources.some((s) => s && s.stale)"),
+   appJs.includes("state.sources.some((s) => s && s.stale)"),
   "idade dos dados honesta: consulta + cache da fonte, demo sem idade, stale por fonte");
 ok(appJs.includes("m.kickoffConfirmed === true") &&
    fn.includes('kickoffConfirmed: m.status === "TIMED"') &&
    fn.includes("kickoffConfirmed: Boolean(m.kickoff_utc") &&
    appJs.includes("horário a confirmar"),
   "lembrete só com horário confirmado pela fonte; placeholder vira 'horário a confirmar'");
-ok(appJs.includes("somado(s) aos atuais") && appJs.includes("seen.has(`${f.type}:${id}`)") &&
+ok(appJs.includes("somado(s) aos atuais") && appJs.includes("seenFav.has(`${f.type}:${id}`)") &&
    !appJs.includes("state.favorites = clean"),
   "importar favoritos mescla sem apagar nem sobrescrever os atuais");
 ok(appJs.includes("decodeURIComponent(jogo[1]).slice(0, 160)") &&
@@ -355,6 +355,28 @@ ok(appJs.includes("decodeURIComponent(jogo[1]).slice(0, 160)") &&
   "rota compartilhada #jogo/id inválida não quebra a navegação");
 ok(appJs.includes("cleanForm") && appJs.includes('["V", "E", "D"].includes(r)'),
   "forma V/E/D auditada: só valores válidos da fonte ou derivados");
+
+// 21. Auditoria do conselho (01/01/2027): guardas que faltavam
+ok(appJs.includes("shareLeague") && appJs.includes("#liga/${encodeURIComponent(leagueId)}") &&
+   appJs.includes("Compartilhar tabela") && appJs.includes("shareLink"),
+  "compartilhar tabela com link direto #liga/id, sem dado pessoal");
+ok(appJs.includes('state.source !== "demo"') && appJs.includes("jogo fictício não se compartilha"),
+  "demonstração sem lembrete nem compartilhamento de jogo fictício");
+ok(appJs.includes("Conferir backup antes de importar") && appJs.includes("includeHist.checked") &&
+   appJs.includes("version: 2") && appJs.includes("history: state.history") &&
+   appJs.includes('data.app !== "football-radar"'),
+  "backup favoritos+histórico com prévia, histórico só se marcado, arquivo alheio recusado");
+ok(fn.includes("keptMatch.date = m.date") && appJs.includes("horário a confirmar"),
+  "deduplicação adota a data confirmada, nunca alarme em placeholder");
+ok(fn.includes("staleSince") && fn.includes("partial: sources.some") &&
+   appJs.includes("state.partial") && appJs.includes("standingsAt"),
+  "idade: cópia antiga datada, parcial distinto e idade da tabela");
+ok(read("src/js/theme-init.js").includes("__frDeferredInstall") &&
+   appJs.includes("Adicionar à tela inicial"),
+  "instalar: captura cedo do convite e instrução por plataforma");
+ok(appJs.includes("últimos ${seq.length} jogo(s)") && !appJs.includes("xG por jogo") &&
+   indexHtml.includes("É histórico, não previsão"),
+  "forma com amostra rotulada e linguagem só descritiva, sem xG/previsão");
 
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);

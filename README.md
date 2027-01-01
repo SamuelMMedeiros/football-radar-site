@@ -33,9 +33,13 @@ netlify.toml            publish, functions, CSP e headers de segurança
   e modal), gera .ics no navegador com alarme de 30 min (só com horário confirmado
   pela fonte; placeholder aparece como "horário a confirmar") ou link de modelo do
   Google Agenda — sem API extra. Compartilhar usa link direto `#jogo/{id}`.
-  Botão de instalar (PWA), exportar/importar favoritos em JSON sem login,
-  forma V/E/D derivada dos encerrados quando a fonte não manda e idade dos
-  dados no aviso da fonte.
+  Botão de instalar (PWA, captura cedo do convite), compartilhar jogo e
+  tabela com link direto sem dado pessoal, backup em JSON sem login com
+  favoritos + histórico (prévia antes de mesclar, histórico só se marcado,
+  sem nome/e-mail), forma V/E/D derivada dos encerrados quando a fonte não
+  manda (amostra rotulada) e idade dos dados no aviso da fonte (consulta,
+  cache, parcial e cópia antiga datada; demonstração sem lembrete nem
+  compartilhamento de jogo fictício).
 - **Logado (Supabase Auth, Google ou e-mail/senha):** favoritos, histórico e
   tema sincronizam na conta. Cadastro em etapas (dados → confirmar → sucesso),
   recuperar senha, Meus dados (nome, exportar JSON, apagar dados, sair).

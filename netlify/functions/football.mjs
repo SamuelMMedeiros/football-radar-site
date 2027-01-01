@@ -64,7 +64,12 @@ async function cached(key, producer, ttl = TTL_MS, onStaleError = null) {
       // serve a cópia em vez de propagar o erro. Quem chamou pode reagendar
       // a próxima tentativa (cache negativo) para a falha total não virar
       // repetição a cada expiração do cache de cima.
-      if (hit) { onStaleError?.(err, hit); return hit.body; }
+      if (hit) {
+        onStaleError?.(err, hit);
+        // Cópia vencida servida por falha é declarada stale: a idade na
+        // tela nunca finge que a consulta acabou de acontecer.
+        return hit.body && typeof hit.body === "object" ? { ...hit.body, stale: true } : hit.body;
+      }
       throw err;
     })
     .finally(() => inflight.delete(key));
@@ -192,7 +197,12 @@ function dedup(matches) {
       const keptMatch = kept.find((k) =>
         `${normName(k.home.name)}|${normName(k.away.name)}${/feminin|women|frauen/i.test(k.league || "") ? "|f" : ""}` === key &&
         Math.abs(new Date(k.date).getTime() - t) <= 6 * 3600 * 1000);
-      if (keptMatch && m.kickoffConfirmed) keptMatch.kickoffConfirmed = true;
+      if (keptMatch && m.kickoffConfirmed && !keptMatch.kickoffConfirmed) {
+        // Horário confirmado da outra fonte substitui o placeholder do
+        // mantido; confirmar sem adotar a data criaria alarme errado.
+        keptMatch.date = m.date;
+        keptMatch.kickoffConfirmed = true;
+      }
       continue;
     }
     times.push(t);
@@ -709,9 +719,9 @@ async function matchesPayload() {
   results.forEach((r, i) => {
     const id = defs[i][0];
     if (r.status === "fulfilled" && r.value) {
-      const prev = lastGoodBySource.get(id);
+      const prev = lastGoodBySource.get(id)?.value;
       if (!r.value.partial || !prev || r.value.matches.length >= prev.matches.length)
-        lastGoodBySource.set(id, r.value);
+        lastGoodBySource.set(id, { value: r.value, at: Date.now() });
       for (const [lid, name] of r.value.leagues) if (!leagues.has(lid)) leagues.set(lid, name);
       matches.push(...r.value.matches);
       sources.push({ id, ok: true, ...(r.value.partial ? { partial: true } : {}), matches: r.value.matches.length });
@@ -720,10 +730,11 @@ async function matchesPayload() {
     } else if (lastGoodBySource.has(id)) {
       // Fonte caiu (ex.: 429 da football-data.org): serve a última cópia
       // boa DELA, marcada stale — as ligas dela não somem da tela.
-      const stale = lastGoodBySource.get(id);
+      const staleEntry = lastGoodBySource.get(id);
+      const stale = staleEntry.value;
       for (const [lid, name] of stale.leagues) if (!leagues.has(lid)) leagues.set(lid, name);
       matches.push(...stale.matches);
-      sources.push({ id, ok: true, stale: true, matches: stale.matches.length });
+      sources.push({ id, ok: true, stale: true, staleSince: new Date(staleEntry.at).toISOString(), matches: stale.matches.length });
     } else {
       sources.push({ id, ok: false, configured: true, matches: 0 });
     }
@@ -742,6 +753,7 @@ async function matchesPayload() {
       " · placares podem ter atraso · atualizado em " +
       now.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
     attributions, sources,
+    partial: sources.some((x) => x.partial),
     generatedAt: now.toISOString(), updatedAt: now.toISOString(),
     leagues: [...leagues].map(([id, name]) => ({ id, name })),
     matches, standings: {}
@@ -776,7 +788,7 @@ export default async (req) => {
       const payload = await cached(`standings:${league}`, async () => {
         const p = await standingsPayload(league);
         if (!p) throw Object.assign(new Error("liga inválida"), { invalidLeague: true });
-        return p;
+        return { ...p, generatedAt: new Date().toISOString() };
       }, 6 * 3600 * 1000); // tabela muda devagar; TTL longo protege as cotas
       return json(200, payload, true);
     }
