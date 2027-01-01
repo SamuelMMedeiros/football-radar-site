@@ -28,8 +28,8 @@
 <link rel="icon" href="/assets/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
-<script src="/js/theme-init.js?v=20261229a"></script>
-<link rel="stylesheet" href="/css/styles.css?v=20261229a">
+<script src="/js/theme-init.js?v=20270101a"></script>
+<link rel="stylesheet" href="/css/styles.css?v=20270101a">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Football Radar","url":"https://football-radar-site.netlify.app/","image":"https://football-radar-site.netlify.app/assets/og.png","inLanguage":"pt-BR","description":"Estatísticas descritivas de futebol: ligas, jogos, tabela e histórico dos times."}</script>
 </head>
 <body>
@@ -55,6 +55,10 @@
     <h1>Estatísticas de futebol, sem ruído.</h1>
     <p>Ligas, jogos, tabela, forma recente e confronto direto — só números do histórico, em cards rápidos de ler no celular.</p>
     <div id="sourceBanner" class="banner" role="status">Carregando dados…</div>
+    <div class="install-row">
+      <button id="installBtn" class="btn btn-primary" type="button" hidden>Instalar o Football Radar</button>
+      <span id="installHint" class="muted" hidden>Instale para abrir como aplicativo, direto da tela inicial.</span>
+    </div>
   </section>
 
   <section class="panel" aria-label="Busca e filtros">
@@ -87,6 +91,7 @@
 
   <section id="jogos" aria-labelledby="jogosTitle">
     <div class="section-head"><h2 id="jogosTitle" tabindex="-1">Jogos</h2><span id="matchCount" class="muted" aria-live="polite"></span></div>
+    <p class="form-legend">Bolinhas <strong>V</strong> vitória · <strong>E</strong> empate · <strong>D</strong> derrota: forma recente de cada time, do jogo mais antigo ao mais recente.</p>
     <div id="matchGrid"></div>
     <div id="emptyState" class="empty" hidden>
       <p><strong>Nenhum jogo com esses filtros.</strong></p>
@@ -114,6 +119,13 @@
 
   <section id="favoritos" aria-labelledby="favTitle">
     <div class="section-head"><h2 id="favTitle" tabindex="-1">Favoritos</h2></div>
+    <div class="fav-toolbar">
+      <button id="exportFavBtn" class="btn btn-small" type="button">Exportar favoritos</button>
+      <button id="importFavBtn" class="btn btn-small" type="button">Importar favoritos</button>
+      <input id="importFavFile" type="file" accept="application/json,.json" hidden>
+    </div>
+    <p class="fav-note">Sem login: exporte um arquivo JSON e importe em outro aparelho. A importação soma aos favoritos atuais, sem apagar os que já estão aqui.</p>
+    <p id="favTransferStatus" class="fav-status" role="status" aria-live="polite"></p>
     <div id="favList" class="list"></div>
   </section>
 
@@ -144,7 +156,7 @@
   </div>
 </div>
 
-<script src="/js/config.js?v=20261229a"></script>
-<script type="module" src="/js/app.js?v=20261229a"></script>
+<script src="/js/config.js?v=20270101a"></script>
+<script type="module" src="/js/app.js?v=20270101a"></script>
 </body>
 </html>

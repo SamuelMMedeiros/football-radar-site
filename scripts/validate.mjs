@@ -86,13 +86,13 @@ ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" t
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
 // 11. Assets versionados (cache-busting) e cache do service worker
-const ASSET_V = "20261229a";
+const ASSET_V = "20270101a";
 for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
   const text = read(f);
-  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0261229a\b)/.test(text),
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0270101a\b)/.test(text),
     `assets em ?v=${ASSET_V}: ${f}`);
 }
-ok(read("src/sw.js").includes('"football-radar-v9"'), "cache do SW em football-radar-v9");
+ok(read("src/sw.js").includes('"football-radar-v10"'), "cache do SW em football-radar-v10");
 
 // 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
 ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
@@ -300,6 +300,40 @@ for (const w of [320, 360, 390, 430]) {
   ok(nameScore >= 36 && nameTime >= 36,
     `modal em ${w}px: nome trunca sem empurrar o centro (placar ~${Math.round(nameScore)}px, horário ~${Math.round(nameTime)}px de nome)`);
 }
+
+
+// 19. Lembrar do jogo, instalar, compartilhar jogo, forma derivada,
+// exportar/importar favoritos sem login e idade dos dados (01/01/2027)
+ok(appJs.includes("TRIGGER:-PT30M") && appJs.includes("BEGIN:VALARM") &&
+   appJs.includes("text/calendar") && appJs.includes("downloadIcs"),
+  "lembrete .ics gerado no navegador com alarme de 30 minutos");
+ok(appJs.includes("calendar.google.com/calendar/render") &&
+   appJs.includes('action: "TEMPLATE"'),
+  "Google Agenda por link de modelo, sem API extra");
+ok(appJs.includes("isRemindable") && appJs.includes('m.status === "scheduled"') &&
+   appJs.includes("Lembrar do jogo"),
+  "botão Lembrar do jogo só em jogo agendado futuro (card e modal)");
+ok(appJs.includes("#jogo/${encodeURIComponent(m.id)}") &&
+   appJs.includes("matchUrl") && !appJs.includes("#time/${encodeURIComponent(m.home.id)}"),
+  "compartilhar aponta para o link direto do jogo (#jogo/id)");
+ok(indexHtml.includes('id="installBtn"') && appJs.includes("beforeinstallprompt") &&
+   appJs.includes("appinstalled") && appJs.includes("Adicionar à Tela de Início") &&
+   manifest.id === "/" && manifest.display === "standalone",
+  "instalar como aplicativo: prompt do navegador + caminho do iPhone");
+ok(indexHtml.includes('id="exportFavBtn"') && indexHtml.includes('id="importFavBtn"') &&
+   indexHtml.includes('id="importFavFile"') && appJs.includes("football-radar-favoritos.json") &&
+   appJs.includes("256 * 1024"),
+  "exportar/importar favoritos em JSON sem login, com trava de tamanho");
+ok(appJs.includes("derivedForm") && appJs.includes("formOf(team, stats)") &&
+   indexHtml.includes("form-legend"),
+  "forma V/E/D derivada dos encerrados quando a fonte não manda + legenda");
+ok(appJs.includes("renderDataAge") && appJs.includes("Dados atualizados") &&
+   appJs.includes("data.updatedAt || data.generatedAt") &&
+   appJs.includes("setInterval(renderDataAge, 60000)"),
+  "aviso da fonte mostra a idade dos dados e atualiza a cada minuto");
+ok(css.includes(".card-actions") && css.includes(".remind-btn") &&
+   css.includes(".fav-toolbar") && css.includes("min-height:44px"),
+  "ações do card e favoritos com alvo de toque de 44px");
 
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);

@@ -11,13 +11,13 @@
 //   dados e escudos vêm sempre da rede/cache HTTP normal.
 // - install com skipWaiting e activate com clients.claim + limpeza dos
 //   caches antigos: a versão nova assume na hora, sem esperar fechar a aba.
-const CACHE = "football-radar-v9";
+const CACHE = "football-radar-v10";
 const SHELL = [
   "/",
-  "/css/styles.css?v=20261229a",
-  "/js/app.js?v=20261229a",
-  "/js/config.js?v=20261229a",
-  "/js/theme-init.js?v=20261229a",
+  "/css/styles.css?v=20270101a",
+  "/js/app.js?v=20270101a",
+  "/js/config.js?v=20270101a",
+  "/js/theme-init.js?v=20270101a",
   "/manifest.webmanifest",
   "/assets/icon.svg",
   "/data/demo.json"

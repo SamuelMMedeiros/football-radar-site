@@ -432,3 +432,22 @@ td.team-cell .team-link{gap:9px;padding:0}
   font-size:clamp(1.8rem,9vw,2.4rem);font-weight:800;line-height:1.05;letter-spacing:.01em}
 .modal-score-main{display:block}
 .modal-score-sub{display:block;font-size:.85rem;font-weight:700;color:var(--muted);line-height:1.3}
+
+/* ---------- instalar, lembrete, compartilhar, favoritos JSON ---------- */
+.install-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.install-row .muted{font-size:.88rem}
+.form-legend{color:var(--muted);font-size:.86rem;margin:-4px 0 12px;overflow-wrap:break-word}
+.card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.card-actions .share-btn,.card-actions .remind-btn{flex:1 1 150px;min-height:44px;font-weight:700}
+.remind-btn{border:1px solid var(--accent);background:var(--surface2);color:var(--text);cursor:pointer;
+  padding:8px 12px;border-radius:10px;font:inherit;font-size:.9rem}
+.remind-btn:hover{border-color:var(--accent);color:var(--accent)}
+.share-btn{min-height:44px}
+.share-btn:focus-visible,.remind-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.modal-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.modal-actions .btn,.modal-actions .remind-btn{flex:1 1 180px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+.fav-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.fav-toolbar .btn{flex:1 1 160px}
+.fav-note{color:var(--muted);font-size:.88rem;margin:0 0 8px;overflow-wrap:break-word}
+.fav-status{font-size:.9rem;font-weight:600;margin:0 0 8px;overflow-wrap:break-word}
+.fav-status:empty{display:none}
