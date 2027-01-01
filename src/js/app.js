@@ -398,7 +398,7 @@ function crest(team, variant = "") {
 function formEl(form, teamName) {
   const wrap = el("span", "form");
   const labels = { V: "vitória", E: "empate", D: "derrota" };
-  const seq = (form || []).slice(-5);
+  const seq = cleanForm(form);
   wrap.setAttribute("role", "img");
   wrap.setAttribute("aria-label",
     `Forma recente${teamName ? " de " + teamName : ""}: ` + (seq.map((r) => labels[r] || r).join(", ") || "sem jogos registrados"));
@@ -412,7 +412,13 @@ function formEl(form, teamName) {
    alarme de 30 minutos antes, e o Google Agenda é só um link de
    modelo (render?action=TEMPLATE) montado com os dados do jogo. */
 const matchUrl = (m) => `${location.origin}${location.pathname}#jogo/${encodeURIComponent(m.id)}`;
-const isRemindable = (m) => m.status === "scheduled" && new Date(m.date).getTime() > Date.now();
+/* Lembrete só com horário confirmado pela fonte (kickoffConfirmed):
+   jogo com data mas hora placeholder/a confirmar não ganha alarme. */
+const isRemindable = (m) => m.status === "scheduled" && m.kickoffConfirmed === true &&
+  Number.isFinite(new Date(m.date).getTime()) && new Date(m.date).getTime() > Date.now();
+const kickoffText = (m) => (m.status === "scheduled" && m.kickoffConfirmed !== true)
+  ? `${dayMonth(localDayKey(m.date))} · horário a confirmar`
+  : `${dayMonth(localDayKey(m.date))} às ${fmtTime(m.date)}`;
 const matchTitle = (m) => `${m.home.name} x ${m.away.name}`;
 const icsDate = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const icsEscape = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;")
@@ -488,13 +494,13 @@ function openRemind(m) {
   openModal((c) => {
     const h = el("h2", null, "Lembrar do jogo"); h.id = "modalTitle";
     c.append(h,
-      el("p", null, `${matchTitle(m)} — ${m.league || "futebol"}, ${dayMonth(localDayKey(m.date))} às ${fmtTime(m.date)}.`),
+      el("p", null, `${matchTitle(m)} — ${m.league || "futebol"}, ${kickoffText(m)}.`),
       el("p", "muted", "O arquivo .ics entra no calendário do aparelho já com alarme 30 minutos antes do início. No Google Agenda, confirme o lembrete de 30 minutos na tela do Google antes de salvar."),
       remindActions(m));
   });
 }
 function shareMatch(m, btn) {
-  const text = `${matchTitle(m)} — ${m.league || "futebol"}, ${dayMonth(localDayKey(m.date))} às ${fmtTime(m.date)} (Football Radar: estatísticas descritivas)`;
+  const text = `${matchTitle(m)} — ${m.league || "futebol"}, ${kickoffText(m)} (Football Radar: estatísticas descritivas)`;
   const url = matchUrl(m);
   if (navigator.share) { navigator.share({ title: "Football Radar", text, url }).catch(() => {}); return; }
   if (navigator.clipboard?.writeText) {
@@ -527,8 +533,11 @@ function derivedForm(teamId) {
   }
   return state.formByTeam.get(String(teamId)) || [];
 }
-const formOf = (team, stats) =>
-  (stats && Array.isArray(stats.form) && stats.form.length) ? stats.form : derivedForm(team.id);
+const cleanForm = (form) => (Array.isArray(form) ? form.filter((r) => ["V", "E", "D"].includes(r)) : []).slice(-5);
+const formOf = (team, stats) => {
+  const fromSource = cleanForm(stats?.form);
+  return fromSource.length ? fromSource : derivedForm(team.id);
+};
 
 /* ---------- idade dos dados no aviso da fonte ---------- */
 function dataAgeText() {
@@ -541,12 +550,18 @@ function dataAgeText() {
     : mins < 60 ? `há ${mins} min`
     : mins < 1440 ? `há ${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ""}`
     : `há ${Math.floor(mins / 1440)} dia(s)`;
-  return `Dados atualizados ${age} (${when}).`;
+  return `Consulta ao servidor ${age} (${when}); as fontes têm cache próprio, então placar e horário podem atrasar em relação à fonte.`;
 }
 function renderDataAge() {
   const banner = $("#sourceBanner");
   if (!banner || !state.sourceLabel) return;
-  const label = state.sourceLabel.replace(/\s*·\s*atualizado em [^·]+$/i, "");
+  const label = state.sourceLabel.replace(/\s*·\s*atualizado em [^·]+$/i, "")
+    .replace(/\s*·\s*placares podem ter atraso/i, "");
+  if (state.source === "demo") {
+    banner.textContent = label;
+    banner.classList.remove("ok");
+    return;
+  }
   const staleNote = state.stale
     ? " A fonte falhou na última atualização; mostrando a última cópia boa, então confira o horário antes de confiar no placar."
     : "";
@@ -718,7 +733,7 @@ function matchCard(m) {
   const status = el("span", "status status-" + m.status);
   if (m.status === "live") status.append(el("span", "live-dot"));
   status.append(document.createTextNode(
-    `${statusLabel[m.status] || m.status} · ${dayMonth(localDayKey(m.date))} ${fmtTime(m.date)}`));
+    `${statusLabel[m.status] || m.status} · ${kickoffText(m).replace(" às ", " ")}`));
   top.append(status);
   if (m.venue) top.append(el("span", "card-venue", m.venue));
   card.append(top, teamRow(m, "home"), teamRow(m, "away"));
@@ -1291,7 +1306,9 @@ function applyRoute() {
   if (jogo) {
     state.route = { name: "home" };
     renderDetail({ focus: false });
-    const match = state.matches.find((x) => String(x.id) === decodeURIComponent(jogo[1]));
+    let jogoId = "";
+    try { jogoId = decodeURIComponent(jogo[1]).slice(0, 160); } catch { jogoId = ""; }
+    const match = jogoId ? state.matches.find((x) => String(x.id) === jogoId) : null;
     if (match) openMatch(match);
     else openModal((c) => {
       const h = el("h2", null, "Jogo não encontrado"); h.id = "modalTitle";
@@ -1304,7 +1321,9 @@ function applyRoute() {
   if (state.modalMatchId && !$("#modalBackdrop").hidden) closeModal();
   const m = hash.match(/^#(liga|time)\/(.+)$/);
   if (m) {
-    state.route = { name: m[1] === "liga" ? "league" : "team", id: decodeURIComponent(m[2]) };
+    let routeId = "";
+    try { routeId = decodeURIComponent(m[2]).slice(0, 160); } catch { routeId = ""; }
+    state.route = { name: m[1] === "liga" ? "league" : "team", id: routeId };
     renderDetail();
     return;
   }
@@ -1476,8 +1495,10 @@ function openMatch(m) {
     if (hasScore(m)) {
       center.textContent = `${m.score.home} – ${m.score.away}`;
     } else {
-      center.append(el("span", "modal-score-main", fmtTime(m.date)),
-        el("span", "modal-score-sub", dayMonth(localDayKey(m.date))));
+      const unconfirmed = m.status === "scheduled" && m.kickoffConfirmed !== true;
+      center.append(el("span", "modal-score-main", unconfirmed ? "—" : fmtTime(m.date)),
+        el("span", "modal-score-sub",
+          dayMonth(localDayKey(m.date)) + (unconfirmed ? " · horário a confirmar" : "")));
     }
     h.append(side(m.home), center, side(m.away));
     c.append(h);
@@ -1970,7 +1991,8 @@ function renderAttribution() {
   state.matches = data.matches || [];
   state.standings = data.standings || {};
   state.updatedAt = data.updatedAt || data.generatedAt || null;
-  state.stale = Boolean(data.stale);
+  state.stale = Boolean(data.stale) ||
+    (Array.isArray(data.sources) && data.sources.some((s) => s && s.stale));
   state.formByTeam = null;
   renderDataAge();
   setInterval(renderDataAge, 60000);

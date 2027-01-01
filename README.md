@@ -30,7 +30,8 @@ netlify.toml            publish, functions, CSP e headers de segurança
 
 - **Visitante:** funciona sem conta; favoritos/histórico/tema ficam no aparelho.
 - **Lembrar do jogo (01/01/2027):** em jogo agendado futuro (card, favoritos
-  e modal), gera .ics no navegador com alarme de 30 min ou link de modelo do
+  e modal), gera .ics no navegador com alarme de 30 min (só com horário confirmado
+  pela fonte; placeholder aparece como "horário a confirmar") ou link de modelo do
   Google Agenda — sem API extra. Compartilhar usa link direto `#jogo/{id}`.
   Botão de instalar (PWA), exportar/importar favoritos em JSON sem login,
   forma V/E/D derivada dos encerrados quando a fonte não manda e idade dos

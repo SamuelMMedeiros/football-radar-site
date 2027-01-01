@@ -86,13 +86,13 @@ ok(appJs.includes("updateFavButtons") && indexHtml.includes('data-view="today" t
   "estrela sincronizada no modal/tabela e chips com aria-pressed");
 
 // 11. Assets versionados (cache-busting) e cache do service worker
-const ASSET_V = "20270101a";
+const ASSET_V = "20270101b";
 for (const f of ["src/index.html", "src/privacidade.html", "src/termos.html", "src/sw.js"]) {
   const text = read(f);
-  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0270101a\b)/.test(text),
+  ok(text.includes(`?v=${ASSET_V}`) && !/\?v=\d(?!0270101b\b)/.test(text),
     `assets em ?v=${ASSET_V}: ${f}`);
 }
-ok(read("src/sw.js").includes('"football-radar-v10"'), "cache do SW em football-radar-v10");
+ok(read("src/sw.js").includes('"football-radar-v11"'), "cache do SW em football-radar-v11");
 
 // 12. Mobile-first: forma V/E/D em linha e sem estouro lateral
 ok(css.includes(".form{--ball:22px;display:inline-flex;flex-direction:row;flex-wrap:nowrap"),
@@ -280,8 +280,8 @@ ok(!appJs.includes('querySelectorAll(".chip")') &&
 ok(!appJs.includes("Placar:") && appJs.includes('el("span", "modal-score")') &&
    appJs.includes("${m.score.home} – ${m.score.away}"),
   "modal sem linha pequena de placar; placar grande no centro");
-ok(appJs.includes('el("span", "modal-score-main", fmtTime(m.date))') &&
-   appJs.includes('el("span", "modal-score-sub", dayMonth(localDayKey(m.date)))'),
+ok(appJs.includes('unconfirmed ? "—" : fmtTime(m.date)') &&
+   appJs.includes('dayMonth(localDayKey(m.date)) + (unconfirmed ? " · horário a confirmar" : "")'),
   "jogo sem placar: horário grande + data no centro do modal");
 ok(css.includes(".modal-score{display:flex;flex-direction:column;align-items:center;justify-content:center;") &&
    css.includes("font-size:clamp(1.8rem,9vw,2.4rem)") &&
@@ -327,13 +327,34 @@ ok(indexHtml.includes('id="exportFavBtn"') && indexHtml.includes('id="importFavB
 ok(appJs.includes("derivedForm") && appJs.includes("formOf(team, stats)") &&
    indexHtml.includes("form-legend"),
   "forma V/E/D derivada dos encerrados quando a fonte não manda + legenda");
-ok(appJs.includes("renderDataAge") && appJs.includes("Dados atualizados") &&
+ok(appJs.includes("renderDataAge") && appJs.includes("Consulta ao servidor") &&
    appJs.includes("data.updatedAt || data.generatedAt") &&
    appJs.includes("setInterval(renderDataAge, 60000)"),
   "aviso da fonte mostra a idade dos dados e atualiza a cada minuto");
 ok(css.includes(".card-actions") && css.includes(".remind-btn") &&
    css.includes(".fav-toolbar") && css.includes("min-height:44px"),
   "ações do card e favoritos com alvo de toque de 44px");
+
+
+// 20. Guardas do estudo (01/01/2027): idade honesta, horário confirmado,
+// mescla sem apagar, rota válida e forma auditada
+ok(appJs.includes("Consulta ao servidor") && appJs.includes("cache próprio") &&
+   appJs.includes('state.source === "demo"') &&
+   appJs.includes("data.sources.some((s) => s && s.stale)"),
+  "idade dos dados honesta: consulta + cache da fonte, demo sem idade, stale por fonte");
+ok(appJs.includes("m.kickoffConfirmed === true") &&
+   fn.includes('kickoffConfirmed: m.status === "TIMED"') &&
+   fn.includes("kickoffConfirmed: Boolean(m.kickoff_utc") &&
+   appJs.includes("horário a confirmar"),
+  "lembrete só com horário confirmado pela fonte; placeholder vira 'horário a confirmar'");
+ok(appJs.includes("somado(s) aos atuais") && appJs.includes("seen.has(`${f.type}:${id}`)") &&
+   !appJs.includes("state.favorites = clean"),
+  "importar favoritos mescla sem apagar nem sobrescrever os atuais");
+ok(appJs.includes("decodeURIComponent(jogo[1]).slice(0, 160)") &&
+   appJs.includes("catch { jogoId = \"\"; }"),
+  "rota compartilhada #jogo/id inválida não quebra a navegação");
+ok(appJs.includes("cleanForm") && appJs.includes('["V", "E", "D"].includes(r)'),
+  "forma V/E/D auditada: só valores válidos da fonte ou derivados");
 
 console.log(failures ? `\n${failures} falha(s).` : "\nTudo certo.");
 process.exit(failures ? 1 : 0);

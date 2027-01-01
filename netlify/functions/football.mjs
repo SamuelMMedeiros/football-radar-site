@@ -186,7 +186,15 @@ function dedup(matches) {
     const key = `${normName(m.home.name)}|${normName(m.away.name)}${fem}`;
     const t = new Date(m.date).getTime();
     const times = index.get(key) || [];
-    if (times.some((x) => Math.abs(x - t) <= 6 * 3600 * 1000)) continue;
+    const dupAt = times.findIndex((x) => Math.abs(x - t) <= 6 * 3600 * 1000);
+    if (dupAt >= 0) {
+      // Mesmo jogo em outra fonte com horário confirmado confirma o mantido.
+      const keptMatch = kept.find((k) =>
+        `${normName(k.home.name)}|${normName(k.away.name)}${/feminin|women|frauen/i.test(k.league || "") ? "|f" : ""}` === key &&
+        Math.abs(new Date(k.date).getTime() - t) <= 6 * 3600 * 1000);
+      if (keptMatch && m.kickoffConfirmed) keptMatch.kickoffConfirmed = true;
+      continue;
+    }
     times.push(t);
     index.set(key, times);
     kept.push(m);
@@ -296,6 +304,7 @@ async function footballDataSource() {
     return {
       id: String(m.id), league: m.competition.name, leagueId: m.competition.code,
       date: m.utcDate, status: fdStatus(m.status), venue: m.venue || null,
+      kickoffConfirmed: m.status === "TIMED",
       source: "football-data",
       home: team(m.homeTeam.id, m.homeTeam.name, m.homeTeam.tla, m.homeTeam.crest),
       away: team(m.awayTeam.id, m.awayTeam.name, m.awayTeam.tla, m.awayTeam.crest),
@@ -356,6 +365,7 @@ function oldbMatch(m, league) {
   return {
     id: `oldb-${m.matchID}`, league: league.name, leagueId: league.id,
     date: m.matchDateTimeUTC, status,
+    kickoffConfirmed: Boolean(m.matchDateTimeUTC) && !/T00:00(:00)?(\.\d+)?Z?$/.test(m.matchDateTimeUTC),
     venue: m.location?.locationStadium || null, source: "openligadb",
     home: team(`oldb-${m.team1.teamId}`, m.team1.teamName, m.team1.shortName, m.team1.teamIconUrl),
     away: team(`oldb-${m.team2.teamId}`, m.team2.teamName, m.team2.shortName, m.team2.teamIconUrl),
@@ -452,6 +462,8 @@ function fcMatch(m, league, finished) {
     id: `fc-${league.code}-${m.id ?? `${date}-${slug(homeName)}-${slug(awayName)}`}`,
     league: league.name, leagueId: league.id, date,
     status: finished ? "finished" : "scheduled",
+    kickoffConfirmed: Boolean(m.kickoff_utc || m.time_utc || m.time) &&
+      !/T00:00(:00)?Z?$/.test(date),
     venue: null, source: "football-charts",
     home: team(`fc-${league.code}-${slug(homeName)}`, homeName, "", null),
     away: team(`fc-${league.code}-${slug(awayName)}`, awayName, "", null),
@@ -624,6 +636,7 @@ function sdbMatch(e, league) {
   return {
     id: `sdb-${e.idEvent}`, league: league.name, leagueId: `SDB-${league.idLeague}`,
     date, status, venue: e.strVenue || null, source: "thesportsdb",
+    kickoffConfirmed: Boolean(e.strTime) && !/^00:00/.test(e.strTime),
     home: team(`sdb-${e.idHomeTeam}`, e.strHomeTeam, e.strHomeTeamShort, e.strHomeTeamBadge),
     away: team(`sdb-${e.idAwayTeam}`, e.strAwayTeam, e.strAwayTeamShort, e.strAwayTeamBadge),
     score: hasScore && status !== "scheduled" ?
